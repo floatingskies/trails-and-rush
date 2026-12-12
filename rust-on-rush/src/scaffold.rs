@@ -107,7 +107,12 @@ pub fn generate_page(root: &Path, name: &str, force: bool) -> Result<Vec<String>
              template = \"pages/{name}.html\"\n"
         ),
     )?;
-    write_file(&view, &PAGE_VIEW.replace("__TITLE__", &title).replace("__NAME__", name))?;
+    write_file(
+        &view,
+        &PAGE_VIEW
+            .replace("__TITLE__", &title)
+            .replace("__NAME__", name),
+    )?;
     append_route(root, &format!("/{name}"), name, &title, true)?;
 
     Ok(vec![
@@ -124,11 +129,16 @@ pub fn generate_collection(root: &Path, name: &str, force: bool) -> Result<Vec<S
     let title = titleize(name);
     let targets = [
         root.join("app/models").join(format!("{name}.toml")),
-        root.join("app/controllers").join(format!("{name}_index.toml")),
-        root.join("app/controllers").join(format!("{name}_show.toml")),
+        root.join("app/controllers")
+            .join(format!("{name}_index.toml")),
+        root.join("app/controllers")
+            .join(format!("{name}_show.toml")),
         root.join("app/views/pages").join(format!("{name}.html")),
-        root.join("app/views/pages").join(format!("{name}_show.html")),
-        root.join("content").join(name).join(format!("first-{name}.md")),
+        root.join("app/views/pages")
+            .join(format!("{name}_show.html")),
+        root.join("content")
+            .join(name)
+            .join(format!("first-{name}.md")),
     ];
     for path in &targets {
         if path.exists() && !force {
@@ -191,8 +201,20 @@ pub fn generate_collection(root: &Path, name: &str, force: bool) -> Result<Vec<S
         ),
     )?;
 
-    append_route(root, &format!("/{name}"), &format!("{name}_index"), &title, true)?;
-    append_route(root, &format!("/{name}/:slug"), &format!("{name}_show"), &title, false)?;
+    append_route(
+        root,
+        &format!("/{name}"),
+        &format!("{name}_index"),
+        &title,
+        true,
+    )?;
+    append_route(
+        root,
+        &format!("/{name}/:slug"),
+        &format!("{name}_show"),
+        &title,
+        false,
+    )?;
 
     let mut created: Vec<String> = targets
         .iter()
@@ -217,8 +239,8 @@ pub fn append_route(
 ) -> Result<bool> {
     let routes_path = root.join("config/routes.toml");
     let text = std::fs::read_to_string(&routes_path)?;
-    let config: crate::config::SiteConfig = toml::from_str(&text)
-        .map_err(|e| Error::msg(format!("config/routes.toml: {e}")))?;
+    let config: crate::config::SiteConfig =
+        toml::from_str(&text).map_err(|e| Error::msg(format!("config/routes.toml: {e}")))?;
     if config.routes.iter().any(|route| route.path == path) {
         return Ok(false);
     }
@@ -242,7 +264,11 @@ pub fn validate_name(name: &str) -> Result<()> {
         && name
             .chars()
             .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_')
-        && name.chars().next().map(|ch| ch.is_ascii_alphabetic() || ch == '_').unwrap_or(false);
+        && name
+            .chars()
+            .next()
+            .map(|ch| ch.is_ascii_alphabetic() || ch == '_')
+            .unwrap_or(false);
     if valid {
         Ok(())
     } else {

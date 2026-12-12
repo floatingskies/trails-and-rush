@@ -68,7 +68,10 @@ impl Renderer {
             },
         );
 
-        Ok(Self { env, base_url: base })
+        Ok(Self {
+            env,
+            base_url: base,
+        })
     }
 
     pub fn base_url(&self) -> &str {

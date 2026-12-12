@@ -1,0 +1,2 @@
+template = "pages/guia_show.html"
+collection = "guia"

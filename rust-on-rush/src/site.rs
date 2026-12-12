@@ -614,7 +614,10 @@ fn match_pattern(pattern: &str, path: &str) -> Option<Vec<(String, String)>> {
 }
 
 fn copy_tree(from: &Path, to: &Path) -> Result<()> {
-    for entry in WalkDir::new(from).into_iter().filter_map(|entry| entry.ok()) {
+    for entry in WalkDir::new(from)
+        .into_iter()
+        .filter_map(|entry| entry.ok())
+    {
         let rel = entry.path().strip_prefix(from).map_err(Error::from)?;
         if rel.as_os_str().is_empty() {
             continue;

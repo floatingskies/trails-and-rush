@@ -1,0 +1,21 @@
+{% extends "layouts/application.html" %}
+
+{% block content %}
+<article class="doc">
+  <p class="back"><a href="{{ url('/guia') }}">← all pages</a></p>
+  <header class="page-head">
+    <p class="eyebrow">{{ item.ordem }} · guide</p>
+    <h1>{{ item.title }}</h1>
+    {% if item.summary %}<p class="lead">{{ item.summary }}</p>{% endif %}
+  </header>
+
+  <div class="prose">
+    {{ content_html | safe }}
+  </div>
+
+  <footer class="doc-foot">
+    <p>Found a mistake? Open an issue on
+      <a href="https://github.com/floatingskies/trails-and-rush/issues">GitHub</a>.</p>
+  </footer>
+</article>
+{% endblock %}

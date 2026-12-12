@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="{{ site.lang }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{{ page.title }}{% if page.title != site.title %} · {{ site.title }}{% endif %}{% endblock %}</title>
+  <meta name="description" content="{{ page.description }}">
+  <link rel="canonical" href="{{ url(page.path) }}">
+  <link rel="stylesheet" href="{{ url('/assets/style.css') }}">
+</head>
+<body>
+  {% include "partials/nav.html" %}
+  <div class="shell">
+    {% include "partials/sidebar.html" %}
+    <main class="content">
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+  {% include "partials/footer.html" %}
+</body>
+</html>

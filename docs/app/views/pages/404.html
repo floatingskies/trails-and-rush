@@ -1,0 +1,13 @@
+{% extends "layouts/application.html" %}
+
+{% block content %}
+<header class="hero">
+  <p class="eyebrow">[ 404 ]</p>
+  <h1>This page is not in the guide.</h1>
+  <p class="lead">Check the address, or go back to the index.</p>
+  <p class="hero-links">
+    <a class="btn" href="{{ url('/guia') }}">All pages</a>
+    <a class="btn ghost" href="{{ url('/') }}">Home</a>
+  </p>
+</header>
+{% endblock %}

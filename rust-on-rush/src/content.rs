@@ -130,7 +130,8 @@ mod tests {
 
     #[test]
     fn front_matter_and_body_are_separated() {
-        let raw = "---\ntitle: Hello\ndate: \"2026-01-02\"\ntags:\n  - rust\n---\n# Body\n\nText.\n";
+        let raw =
+            "---\ntitle: Hello\ndate: \"2026-01-02\"\ntags:\n  - rust\n---\n# Body\n\nText.\n";
         let (data, body) = split_front_matter(raw).unwrap();
         assert_eq!(data.get("title").unwrap(), "Hello");
         assert!(body.starts_with("# Body"));

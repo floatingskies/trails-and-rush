@@ -14,20 +14,19 @@ pub fn serve(root: &Path, port: u16, base_url: Option<&str>) -> Result<()> {
     let site = Site::load(root)?;
     let base = normalize_base(base_url.unwrap_or(&site.config.base_url));
     let address = format!("127.0.0.1:{port}");
-    let server =
-        Server::http(&address).map_err(|e| Error::msg(format!("cannot listen on {address}: {e}")))?;
+    let server = Server::http(&address)
+        .map_err(|e| Error::msg(format!("cannot listen on {address}: {e}")))?;
 
-    println!("rush serve — http://127.0.0.1:{port}{}/", if base == "/" { "" } else { &base });
+    println!(
+        "rush serve — http://127.0.0.1:{port}{}/",
+        if base == "/" { "" } else { &base }
+    );
     println!("base_url = {base}  (Ctrl+C to stop)");
 
     for request in server.incoming_requests() {
         let method = request.method().clone();
         let url = request.url().to_string();
-        let path = url
-            .split(['?', '#'])
-            .next()
-            .unwrap_or("/")
-            .to_string();
+        let path = url.split(['?', '#']).next().unwrap_or("/").to_string();
 
         let reply = dispatch(&site, &base, &path);
 
@@ -115,7 +114,10 @@ fn dispatch(site: &Site, base: &str, path: &str) -> Reply {
     }
 
     match site.render_page(&relative, base) {
-        Ok(Some(page)) => Reply::Found("text/html; charset=utf-8".to_string(), page.html.into_bytes()),
+        Ok(Some(page)) => Reply::Found(
+            "text/html; charset=utf-8".to_string(),
+            page.html.into_bytes(),
+        ),
         Ok(None) => match site.render_404(base) {
             Ok(html) => Reply::Missing(html.into_bytes()),
             Err(e) => Reply::Failed(e.to_string()),

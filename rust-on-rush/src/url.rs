@@ -7,7 +7,14 @@
 
 /// Targets that must never be touched by `base_url`.
 const EXTERNAL_PREFIXES: [&str; 8] = [
-    "http://", "https://", "//", "mailto:", "tel:", "data:", "javascript:", "#",
+    "http://",
+    "https://",
+    "//",
+    "mailto:",
+    "tel:",
+    "data:",
+    "javascript:",
+    "#",
 ];
 
 pub fn is_external(target: &str) -> bool {
@@ -92,8 +99,14 @@ mod tests {
     fn anchors_queries_and_external_links_are_kept() {
         assert_eq!(join_url("/repo", "/about#team"), "/repo/about#team");
         assert_eq!(join_url("/repo", "#top"), "#top");
-        assert_eq!(join_url("/repo", "https://example.com"), "https://example.com");
-        assert_eq!(join_url("/repo", "mailto:hi@example.com"), "mailto:hi@example.com");
+        assert_eq!(
+            join_url("/repo", "https://example.com"),
+            "https://example.com"
+        );
+        assert_eq!(
+            join_url("/repo", "mailto:hi@example.com"),
+            "mailto:hi@example.com"
+        );
     }
 
     #[test]

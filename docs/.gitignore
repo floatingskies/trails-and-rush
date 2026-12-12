@@ -1,0 +1,9 @@
+# Build output of `rush build`
+/dist/
+
+# macOS
+.DS_Store
+
+# Local tools installed by CI
+.tools/
+.cargo/

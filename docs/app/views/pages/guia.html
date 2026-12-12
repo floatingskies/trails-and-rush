@@ -1,0 +1,18 @@
+{% extends "layouts/application.html" %}
+
+{% block content %}
+<header class="page-head">
+  <p class="eyebrow">[ guide · {{ items | length }} pages ]</p>
+  <h1>{{ page.title }}</h1>
+  <p class="lead">Read in order, or jump to what you need. Every page applies to both frameworks.</p>
+</header>
+
+<ol class="guide-index">
+  {% for entry in items %}
+  <li>
+    <a href="{{ url(entry.url) }}">{{ entry.title }}</a>
+    <p>{{ entry.summary }}</p>
+  </li>
+  {% endfor %}
+</ol>
+{% endblock %}

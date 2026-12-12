@@ -1,0 +1,20 @@
+base_url = "/"
+title = "Rush & Trails"
+description = "Documentation for Rust on Rush and Python on Trails: two static site frameworks with the same conventions."
+lang = "en"
+
+[[routes]]
+path = "/"
+controller = "home"
+title = "Home"
+nav = true
+
+[[routes]]
+path = "/guia"
+controller = "guia_index"
+title = "Guide"
+nav = true
+
+[[routes]]
+path = "/guia/:slug"
+controller = "guia_show"

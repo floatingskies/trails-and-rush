@@ -108,7 +108,9 @@ impl Model {
     }
 
     pub fn route(&self, name: &str) -> String {
-        self.route.clone().unwrap_or_else(|| format!("/{name}/:slug"))
+        self.route
+            .clone()
+            .unwrap_or_else(|| format!("/{name}/:slug"))
     }
 
     pub fn ascending(&self) -> bool {

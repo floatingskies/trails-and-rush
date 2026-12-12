@@ -57,18 +57,30 @@ fn init_creates_the_full_convention_layout() {
 #[test]
 fn url_helper_resolves_root_and_subpath() {
     assert_eq!(join_url("/", "/assets/style.css"), "/assets/style.css");
-    assert_eq!(join_url("/meu-repo", "/assets/style.css"), "/meu-repo/assets/style.css");
+    assert_eq!(
+        join_url("/meu-repo", "/assets/style.css"),
+        "/meu-repo/assets/style.css"
+    );
     assert_eq!(join_url("/meu-repo", "/about"), "/meu-repo/about");
     assert_eq!(join_url("/meu-repo/", "/"), "/meu-repo/");
-    assert_eq!(join_url("/meu-repo", "/posts/welcome"), "/meu-repo/posts/welcome");
-    assert_eq!(join_url("/meu-repo", "https://example.com"), "https://example.com");
+    assert_eq!(
+        join_url("/meu-repo", "/posts/welcome"),
+        "/meu-repo/posts/welcome"
+    );
+    assert_eq!(
+        join_url("/meu-repo", "https://example.com"),
+        "https://example.com"
+    );
 
     // The same helper is wired into templates.
     let (_dir, root) = new_site("urls");
     let site = Site::load(&root).unwrap();
     site.build(Some("/meu-repo")).unwrap();
     let home = read(&root.join("dist/index.html"));
-    assert!(home.contains("href=\"/meu-repo/assets/style.css\""), "{home}");
+    assert!(
+        home.contains("href=\"/meu-repo/assets/style.css\""),
+        "{home}"
+    );
     assert!(home.contains("href=\"/meu-repo/about\""), "{home}");
     assert!(home.contains("href=\"/meu-repo/posts/welcome\""), "{home}");
     assert!(!home.contains("href=\"/assets/style.css\""), "{home}");
@@ -79,7 +91,11 @@ fn build_exports_clean_urls_assets_and_404() {
     let (_dir, root) = new_site("demo");
     let site = Site::load(&root).unwrap();
     let report = site.build(None).unwrap();
-    assert!(report.warnings.is_empty(), "warnings: {:?}", report.warnings);
+    assert!(
+        report.warnings.is_empty(),
+        "warnings: {:?}",
+        report.warnings
+    );
     assert_eq!(report.base_url, "/");
 
     for path in [
@@ -103,7 +119,10 @@ fn build_exports_clean_urls_assets_and_404() {
     let post = read(&root.join("dist/posts/welcome/index.html"));
     assert!(post.contains("<h1>Welcome to Demo</h1>"), "{post}");
     assert!(post.contains("The file name becomes the url"), "{post}");
-    assert!(post.contains("<h2>What you get</h2>"), "markdown is not rendered: {post}");
+    assert!(
+        post.contains("<h2>What you get</h2>"),
+        "markdown is not rendered: {post}"
+    );
 
     let not_found = read(&root.join("dist/404.html"));
     assert!(not_found.contains("Page not found"), "{not_found}");
@@ -120,7 +139,10 @@ fn build_replaces_dist_and_drops_removed_content() {
     fs::write(root.join("dist/stale.html"), "old").unwrap();
     site.build(None).unwrap();
 
-    assert!(!root.join("dist/stale.html").exists(), "stale file survived");
+    assert!(
+        !root.join("dist/stale.html").exists(),
+        "stale file survived"
+    );
     assert!(
         !root.join("dist/posts/base-url-and-you").exists(),
         "removed entry survived"
@@ -169,7 +191,11 @@ fn generate_collection_creates_model_content_and_routes() {
 
     let site = Site::load(&root).unwrap();
     let report = site.build(None).unwrap();
-    assert!(report.warnings.is_empty(), "warnings: {:?}", report.warnings);
+    assert!(
+        report.warnings.is_empty(),
+        "warnings: {:?}",
+        report.warnings
+    );
     assert!(root.join("dist/notes/index.html").is_file());
     assert!(root.join("dist/notes/first-notes/index.html").is_file());
 
