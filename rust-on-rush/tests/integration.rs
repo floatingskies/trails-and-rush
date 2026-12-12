@@ -110,6 +110,25 @@ fn build_exports_clean_urls_assets_and_404() {
 }
 
 #[test]
+fn build_replaces_dist_and_drops_removed_content() {
+    let (_dir, root) = new_site("site");
+    let site = Site::load(&root).unwrap();
+    site.build(None).unwrap();
+
+    // Remove an entry and leave an old file behind, then build again.
+    fs::remove_file(root.join("content/posts/base-url-and-you.md")).unwrap();
+    fs::write(root.join("dist/stale.html"), "old").unwrap();
+    site.build(None).unwrap();
+
+    assert!(!root.join("dist/stale.html").exists(), "stale file survived");
+    assert!(
+        !root.join("dist/posts/base-url-and-you").exists(),
+        "removed entry survived"
+    );
+    assert!(root.join("dist/posts/welcome/index.html").is_file());
+}
+
+#[test]
 fn generate_page_creates_controller_view_and_route() {
     let (_dir, root) = new_site("site");
     let files = scaffold::generate_page(&root, "contact", false).unwrap();

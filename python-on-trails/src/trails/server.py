@@ -67,9 +67,7 @@ def _make_handler(site: Site, base: str):
                 self.end_headers()
                 return
 
-            relative = request_path
-            if base != "/" and request_path.startswith(base):
-                relative = request_path[len(base) :] or "/"
+            relative = relative_path(base, request_path)
 
             static = _public_file(public, relative)
             if static is not None:
@@ -124,6 +122,22 @@ def _make_handler(site: Site, base: str):
             """Keep the default access log quiet; we print one line per request."""
 
     return Handler
+
+
+def relative_path(base: str, path: str) -> str:
+    """Map a request path to a site path.
+
+    With a base of ``/demo``, ``/demo/about`` becomes ``/about``. The base is
+    optional, so plain local links keep working in the preview. The prefix only
+    matches whole segments: ``/demolition`` stays ``/demolition``.
+    """
+    if base == "/":
+        return path
+    if path == base:
+        return "/"
+    if path.startswith(base + "/"):
+        return path[len(base) :]
+    return path
 
 
 def _public_file(public: Path, path: str) -> Path | None:

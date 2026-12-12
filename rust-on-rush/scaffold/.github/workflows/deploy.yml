@@ -20,6 +20,8 @@ env:
   # Set    -> install from the framework repository, for example:
   #           RUSH_GIT: https://github.com/you/rust-on-rush
   RUSH_GIT: ""
+  # Bump this to force a fresh CLI install when the cache is stale.
+  CACHE_VERSION: "1"
 
 jobs:
   build:
@@ -27,12 +29,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # The CLI is installed once and reused: `cargo install` takes minutes.
+      - name: Cache rush CLI
+        uses: actions/cache@v4
+        with:
+          path: ~/.rush-tools
+          key: rush-cli-${{ runner.os }}-${{ env.CACHE_VERSION }}-${{ env.RUSH_GIT }}
+
       - name: Install rush
         run: |
-          if [ -n "$RUSH_GIT" ]; then
-            cargo install --git "$RUSH_GIT" --path rust-on-rush --root "$HOME/.rush-tools" --locked
-          else
-            cargo install rust-on-rush --root "$HOME/.rush-tools" --locked
+          if [ ! -x "$HOME/.rush-tools/bin/rush" ]; then
+            if [ -n "$RUSH_GIT" ]; then
+              cargo install --git "$RUSH_GIT" --path rust-on-rush --root "$HOME/.rush-tools" --locked
+            else
+              cargo install rust-on-rush --root "$HOME/.rush-tools" --locked
+            fi
           fi
           echo "$HOME/.rush-tools/bin" >> "$GITHUB_PATH"
           "$HOME/.rush-tools/bin/rush" --version
@@ -42,7 +53,6 @@ jobs:
           # Project pages live at /<repo>/; user pages (<owner>.github.io) live at /.
           REPO="${{ github.event.repository.name }}"
           OWNER="${{ github.repository_owner }}"
-          if [ -z "$REPO" ]; then REPO="${{ github.event.repository.name }}"; fi
           if [ "$REPO" = "${OWNER}.github.io" ]; then
             BASE="/"
           else

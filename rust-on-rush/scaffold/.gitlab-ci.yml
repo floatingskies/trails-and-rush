@@ -13,15 +13,26 @@ variables:
   #           RUSH_GIT: https://gitlab.com/you/rust-on-rush
   RUSH_GIT: ""
   CARGO_HOME: "$CI_PROJECT_DIR/.cargo"
+  # Bump this to force a fresh CLI install when the cache is stale.
+  CACHE_VERSION: "1"
+
+# Keep the installed CLI and the crate cache between pipelines.
+cache:
+  key: "rush-cli-${CACHE_VERSION}-${RUSH_GIT}"
+  paths:
+    - .tools/
+    - .cargo/
 
 pages:
   stage: deploy
   before_script:
     - |
-      if [ -n "$RUSH_GIT" ]; then
-        cargo install --git "$RUSH_GIT" --path rust-on-rush --root .tools
-      else
-        cargo install rust-on-rush --root .tools
+      if [ ! -x .tools/bin/rush ]; then
+        if [ -n "$RUSH_GIT" ]; then
+          cargo install --git "$RUSH_GIT" --path rust-on-rush --root .tools
+        else
+          cargo install rust-on-rush --root .tools
+        fi
       fi
       export PATH="$PWD/.tools/bin:$PATH"
       rush --version

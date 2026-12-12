@@ -105,7 +105,7 @@ Entries are Markdown files with YAML front matter. The file name becomes the
 | `nav` | list of `{title, path, url, active}` for `nav = true` routes |
 | `items` | entries of the controller collection |
 | `item` | current entry, on routes with parameters |
-| `content_html` | Markdown of `content` rendered to HTML (print with `\| safe`) |
+| `content_html` | Markdown of the controller `content` file, or of the current entry, as HTML; print with `\| safe` |
 | `collection` | `{name, title, count}` when a collection is loaded |
 
 Helpers:
@@ -130,6 +130,10 @@ the base without editing files:
 ```bash
 rush build --base-url /meu-repo
 ```
+
+`rush serve --base-url /meu-repo` shows the same thing: `/` redirects to
+`/meu-repo/`, and plain paths such as `/about` still work. The prefix only
+matches whole segments (`/demolition` is not inside `/demo`).
 
 ### Dev/static parity
 
@@ -172,6 +176,10 @@ Push to GitLab. `.gitlab-ci.yml` builds with `--base-url /$CI_PROJECT_NAME`
 Both pipelines install the CLI with `cargo install rust-on-rush`. To install
 from a repository instead, set the `RUSH_GIT` variable, for example
 `RUSH_GIT=https://github.com/you/rust-on-rush`.
+
+The install is cached between runs (`~/.rush-tools` on GitHub, `.tools/` on
+GitLab), so only the first pipeline pays for it. Bump `CACHE_VERSION` in the
+workflow to force a fresh install.
 
 ## Development
 

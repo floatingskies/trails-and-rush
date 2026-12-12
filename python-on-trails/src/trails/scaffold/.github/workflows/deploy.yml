@@ -20,6 +20,8 @@ env:
   # Set    -> install from the framework repository, for example:
   #           TRAILS_GIT: https://github.com/you/python-on-trails
   TRAILS_GIT: ""
+  # Bump this to force a fresh download when the cache is stale.
+  CACHE_VERSION: "1"
 
 jobs:
   build:
@@ -30,6 +32,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+
+      # The package is small, but a warm pip cache still skips the downloads.
+      - name: Cache pip
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: pip-${{ runner.os }}-${{ env.CACHE_VERSION }}
 
       - name: Install trails
         run: |

@@ -137,6 +137,10 @@ the base without editing files:
 trails build --base-url /meu-repo
 ```
 
+`trails serve --base-url /meu-repo` shows the same thing: `/` redirects to
+`/meu-repo/`, and plain paths such as `/about` still work. The prefix only
+matches whole segments (`/demolition` is not inside `/demo`).
+
 ### Dev/static parity
 
 `trails serve` and `trails build` use the same renderer. Every collection route
@@ -178,6 +182,10 @@ Push to GitLab. `.gitlab-ci.yml` builds with `--base-url /$CI_PROJECT_NAME`
 Both pipelines install the CLI with `pip install python-on-trails`. To install
 from a repository instead, set the `TRAILS_GIT` variable, for example
 `TRAILS_GIT=https://github.com/you/python-on-trails`.
+
+The pip download cache is kept between runs (`~/.cache/pip` on GitHub,
+`.pip-cache/` on GitLab). Bump `CACHE_VERSION` in the workflow to force a
+fresh download.
 
 ## Development
 

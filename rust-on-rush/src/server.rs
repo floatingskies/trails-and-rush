@@ -73,6 +73,22 @@ pub fn serve(root: &Path, port: u16, base_url: Option<&str>) -> Result<()> {
     Ok(())
 }
 
+/// Map a request path to a site path.
+///
+/// With a base of `/demo`, `/demo/about` becomes `/about`. The base is
+/// optional, so plain local links keep working in the preview. The prefix only
+/// matches whole segments: `/demolition` stays `/demolition`.
+fn site_path(base: &str, path: &str) -> String {
+    if base == "/" {
+        return path.to_string();
+    }
+    match path.strip_prefix(base) {
+        Some("") => "/".to_string(),
+        Some(rest) if rest.starts_with('/') => rest.to_string(),
+        _ => path.to_string(),
+    }
+}
+
 enum Reply {
     Found(String, Vec<u8>),
     Missing(Vec<u8>),
@@ -86,22 +102,7 @@ fn dispatch(site: &Site, base: &str, path: &str) -> Reply {
         return Reply::Redirect(format!("{base}/"));
     }
 
-    let relative = if base == "/" {
-        path.to_string()
-    } else {
-        match path.strip_prefix(base) {
-            Some(rest) => {
-                if rest.is_empty() {
-                    "/".to_string()
-                } else if rest.starts_with('/') {
-                    rest.to_string()
-                } else {
-                    path.to_string()
-                }
-            }
-            None => path.to_string(),
-        }
-    };
+    let relative = site_path(base, path);
 
     // Static files from public/ always win, exactly like the build.
     if let Some(file) = public_file(&site.root().join("public"), &relative) {
@@ -164,5 +165,20 @@ fn content_type(path: &Path) -> &'static str {
         "xml" => "application/xml",
         "pdf" => "application/pdf",
         _ => "application/octet-stream",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::site_path;
+
+    #[test]
+    fn strips_the_base_only_on_a_segment_boundary() {
+        assert_eq!(site_path("/demo", "/demo/about"), "/about");
+        assert_eq!(site_path("/demo", "/demo"), "/");
+        assert_eq!(site_path("/demo", "/demo/"), "/");
+        assert_eq!(site_path("/demo", "/demolition"), "/demolition");
+        assert_eq!(site_path("/demo", "/about"), "/about");
+        assert_eq!(site_path("/", "/about"), "/about");
     }
 }

@@ -13,6 +13,15 @@ variables:
   #           TRAILS_GIT: https://gitlab.com/you/python-on-trails
   TRAILS_GIT: ""
   PIP_DISABLE_PIP_VERSION_CHECK: "1"
+  PIP_CACHE_DIR: "$CI_PROJECT_DIR/.pip-cache"
+  # Bump this to force a fresh download when the cache is stale.
+  CACHE_VERSION: "1"
+
+# Keep the pip cache between pipelines.
+cache:
+  key: "pip-${CACHE_VERSION}-${TRAILS_GIT}"
+  paths:
+    - .pip-cache/
 
 pages:
   stage: deploy

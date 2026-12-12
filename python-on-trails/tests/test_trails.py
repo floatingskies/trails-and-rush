@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from trails import TrailsError, scaffold
+from trails.server import relative_path
 from trails.site import Site, output_path
 from trails.urls import join_url
 
@@ -101,6 +102,30 @@ def test_build_exports_clean_urls_assets_and_404(tmp_path: Path) -> None:
 
     not_found = (root / "dist/404.html").read_text()
     assert "Page not found" in not_found
+
+
+def test_build_replaces_dist_and_drops_removed_content(tmp_path: Path) -> None:
+    root = new_site(tmp_path)
+    site = Site(root)
+    site.build()
+
+    # Remove an entry and leave an old file behind, then build again.
+    (root / "content/posts/base-url-and-you.md").unlink()
+    (root / "dist/stale.html").write_text("old")
+    site.build()
+
+    assert not (root / "dist/stale.html").exists(), "stale file survived"
+    assert not (root / "dist/posts/base-url-and-you").exists(), "removed entry survived"
+    assert (root / "dist/posts/welcome/index.html").is_file()
+
+
+def test_serve_prefix_matches_whole_segments() -> None:
+    assert relative_path("/demo", "/demo/about") == "/about"
+    assert relative_path("/demo", "/demo") == "/"
+    assert relative_path("/demo", "/demo/") == "/"
+    assert relative_path("/demo", "/demolition") == "/demolition"
+    assert relative_path("/demo", "/about") == "/about"
+    assert relative_path("/", "/about") == "/about"
 
 
 def test_generate_page_creates_controller_view_and_route(tmp_path: Path) -> None:
