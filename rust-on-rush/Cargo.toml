@@ -1,0 +1,30 @@
+[package]
+name = "rust-on-rush"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.75"
+description = "Convention-over-configuration web framework and static site generator written in Rust"
+license = "MIT"
+readme = "README.md"
+
+[[bin]]
+name = "rush"
+path = "src/main.rs"
+
+[lib]
+name = "rush"
+path = "src/lib.rs"
+
+[dependencies]
+clap = { version = "4", features = ["derive"] }
+minijinja = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml = "0.9"
+toml = "0.8"
+pulldown-cmark = "0.12"
+walkdir = "2"
+tiny_http = "0.12"
+
+[dev-dependencies]
+tempfile = "3"

@@ -1,0 +1,43 @@
+# GitLab Pages pipeline.
+#
+# Pages requires the artifact to be a directory named `public/`, so the site is
+# built into dist/ and then moved to public/.
+
+image: python:3.12-slim
+
+stages: [deploy]
+
+variables:
+  # Empty  -> install the published package: pip install python-on-trails
+  # Set    -> install from the framework repository, for example:
+  #           TRAILS_GIT: https://gitlab.com/you/python-on-trails
+  TRAILS_GIT: ""
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+
+pages:
+  stage: deploy
+  before_script:
+    - |
+      if [ -n "$TRAILS_GIT" ]; then
+        pip install "git+$TRAILS_GIT"
+      else
+        pip install python-on-trails
+      fi
+      trails --version
+  script:
+    - |
+      # Group/user pages (name.gitlab.io) live at /, project pages at /<project>/.
+      if [ "$CI_PROJECT_NAME" = "${CI_PROJECT_ROOT_NAMESPACE}.gitlab.io" ] || [ "$CI_PROJECT_NAME" = "${CI_PROJECT_NAMESPACE}.gitlab.io" ]; then
+        BASE="/"
+      else
+        BASE="/$CI_PROJECT_NAME"
+      fi
+      echo "base_url=$BASE"
+      trails build --base-url "$BASE"
+      rm -rf public
+      mv dist public
+  artifacts:
+    paths:
+      - public
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH

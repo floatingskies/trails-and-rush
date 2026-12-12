@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "python-on-trails"
+version = "0.1.0"
+description = "Convention-over-configuration web framework and static site generator written in Python"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dependencies = [
+    "jinja2>=3.1",
+    "markdown>=3.5",
+    "pyyaml>=6.0",
+]
+
+[project.scripts]
+trails = "trails.cli:main"
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+packages = ["trails"]
+
+[tool.setuptools.package-data]
+trails = ["scaffold/**/*", "scaffold/**/.*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

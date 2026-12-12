@@ -1,0 +1,168 @@
+//! `rush serve` — development server with live rendering.
+//!
+//! Every request renders through the same code path as `rush build`, so the
+//! preview and the static output cannot drift apart. `--base-url` simulates the
+//! subpath used by GitHub Pages and GitLab Pages.
+
+use crate::site::Site;
+use crate::url::normalize_base;
+use crate::{Error, Result};
+use std::path::{Path, PathBuf};
+use tiny_http::{Header, Method, Response, Server};
+
+pub fn serve(root: &Path, port: u16, base_url: Option<&str>) -> Result<()> {
+    let site = Site::load(root)?;
+    let base = normalize_base(base_url.unwrap_or(&site.config.base_url));
+    let address = format!("127.0.0.1:{port}");
+    let server =
+        Server::http(&address).map_err(|e| Error::msg(format!("cannot listen on {address}: {e}")))?;
+
+    println!("rush serve — http://127.0.0.1:{port}{}/", if base == "/" { "" } else { &base });
+    println!("base_url = {base}  (Ctrl+C to stop)");
+
+    for request in server.incoming_requests() {
+        let method = request.method().clone();
+        let url = request.url().to_string();
+        let path = url
+            .split(['?', '#'])
+            .next()
+            .unwrap_or("/")
+            .to_string();
+
+        let reply = dispatch(&site, &base, &path);
+
+        let response = match reply {
+            Reply::Redirect(location) => {
+                println!("{method} {path} → 302 {location}");
+                let header = Header::from_bytes("Location", location.as_str())
+                    .map_err(|_| Error::msg("bad redirect header"))?;
+                Response::from_data(Vec::new())
+                    .with_header(header)
+                    .with_status_code(302)
+            }
+            Reply::Found(content_type, body) => {
+                println!("{method} {path} → 200");
+                let header = Header::from_bytes("Content-Type", content_type.as_str())
+                    .map_err(|_| Error::msg("bad content-type header"))?;
+                Response::from_data(body).with_header(header)
+            }
+            Reply::Missing(body) => {
+                println!("{method} {path} → 404");
+                let header = Header::from_bytes("Content-Type", "text/html; charset=utf-8")
+                    .map_err(|_| Error::msg("bad content-type header"))?;
+                Response::from_data(body)
+                    .with_header(header)
+                    .with_status_code(404)
+            }
+            Reply::Failed(message) => {
+                println!("{method} {path} → 500 {message}");
+                let header = Header::from_bytes("Content-Type", "text/plain; charset=utf-8")
+                    .map_err(|_| Error::msg("bad content-type header"))?;
+                Response::from_data(message.into_bytes())
+                    .with_header(header)
+                    .with_status_code(500)
+            }
+        };
+
+        if method == Method::Head {
+            let _ = request.respond(Response::empty(200));
+        } else {
+            let _ = request.respond(response);
+        }
+    }
+    Ok(())
+}
+
+enum Reply {
+    Found(String, Vec<u8>),
+    Missing(Vec<u8>),
+    Redirect(String),
+    Failed(String),
+}
+
+fn dispatch(site: &Site, base: &str, path: &str) -> Reply {
+    // Simulating a subpath: `/` moves to `/my-repo/`.
+    if base != "/" && path == "/" {
+        return Reply::Redirect(format!("{base}/"));
+    }
+
+    let relative = if base == "/" {
+        path.to_string()
+    } else {
+        match path.strip_prefix(base) {
+            Some(rest) => {
+                if rest.is_empty() {
+                    "/".to_string()
+                } else if rest.starts_with('/') {
+                    rest.to_string()
+                } else {
+                    path.to_string()
+                }
+            }
+            None => path.to_string(),
+        }
+    };
+
+    // Static files from public/ always win, exactly like the build.
+    if let Some(file) = public_file(&site.root().join("public"), &relative) {
+        match std::fs::read(&file) {
+            Ok(body) => {
+                return Reply::Found(content_type(&file).to_string(), body);
+            }
+            Err(e) => return Reply::Failed(format!("cannot read {}: {e}", file.display())),
+        }
+    }
+
+    match site.render_page(&relative, base) {
+        Ok(Some(page)) => Reply::Found("text/html; charset=utf-8".to_string(), page.html.into_bytes()),
+        Ok(None) => match site.render_404(base) {
+            Ok(html) => Reply::Missing(html.into_bytes()),
+            Err(e) => Reply::Failed(e.to_string()),
+        },
+        Err(e) => Reply::Failed(e.to_string()),
+    }
+}
+
+fn public_file(public: &Path, path: &str) -> Option<PathBuf> {
+    let relative = path.trim_start_matches('/');
+    if relative.is_empty() {
+        return None;
+    }
+    let candidate = public.join(relative);
+    if !candidate.is_file() {
+        return None;
+    }
+    let canonical_public = public.canonicalize().ok()?;
+    let canonical_file = candidate.canonicalize().ok()?;
+    if !canonical_file.starts_with(&canonical_public) {
+        return None;
+    }
+    Some(canonical_file)
+}
+
+fn content_type(path: &Path) -> &'static str {
+    match path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "html" | "htm" => "text/html; charset=utf-8",
+        "css" => "text/css; charset=utf-8",
+        "js" | "mjs" => "text/javascript; charset=utf-8",
+        "json" => "application/json; charset=utf-8",
+        "svg" => "image/svg+xml",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "ico" => "image/x-icon",
+        "woff" => "font/woff",
+        "woff2" => "font/woff2",
+        "txt" => "text/plain; charset=utf-8",
+        "xml" => "application/xml",
+        "pdf" => "application/pdf",
+        _ => "application/octet-stream",
+    }
+}

@@ -1,0 +1,70 @@
+name: Deploy site to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+env:
+  # Where the `trails` CLI comes from.
+  # Empty  -> install the published package: pip install python-on-trails
+  # Set    -> install from the framework repository, for example:
+  #           TRAILS_GIT: https://github.com/you/python-on-trails
+  TRAILS_GIT: ""
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install trails
+        run: |
+          if [ -n "$TRAILS_GIT" ]; then
+            pip install "git+$TRAILS_GIT"
+          else
+            pip install python-on-trails
+          fi
+          trails --version
+
+      - name: Build site
+        run: |
+          # Project pages live at /<repo>/; user pages (<owner>.github.io) live at /.
+          REPO="${{ github.event.repository.name }}"
+          OWNER="${{ github.repository_owner }}"
+          if [ "$REPO" = "${OWNER}.github.io" ]; then
+            BASE="/"
+          else
+            BASE="/$REPO"
+          fi
+          echo "base_url=$BASE"
+          trails build --base-url "$BASE"
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
