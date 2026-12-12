@@ -1,0 +1,54 @@
+[nav]
+guide = "Guide"
+install = "Install"
+github = "GitHub"
+blog = "Blog"
+
+[side]
+title = "Documentation"
+home = "Home"
+all = "All pages"
+frameworks = "Frameworks"
+source = "Source code"
+lang = "Language"
+
+[footer]
+built = "Rush & Trails — documentation built with Rust on Rush."
+note = "Two frameworks, one set of conventions. MIT."
+
+[home]
+eyebrow = "[ v0.1.0 · MIT · static by design ]"
+title1 = "Two frameworks."
+title2 = "One set of conventions."
+lead = "Rust on Rush and Python on Trails turn a folder of Markdown and templates into a static site. Same layout, same commands, same output. Pick your language."
+start = "Start in 2 minutes"
+read = "Read the guide"
+rust_note = "One binary. No runtime. Builds the site and serves it."
+python_note = "Small package. Easy to edit. Runs on Python 3.10+."
+rush_more = "Rush details →"
+trails_more = "Trails details →"
+guide = "The guide"
+all = "all pages →"
+get = "What you get"
+get1 = "Project scaffold with init: controllers, models, views, content, assets, CI."
+get2 = "url() that fixes the subpath on GitHub Pages and GitLab Pages."
+get3 = "Clean URLs: /posts/hello becomes dist/posts/hello/index.html."
+get4 = "A generated 404.html and a .nojekyll file."
+get5 = "Warnings instead of broken links for routes that cannot be exported."
+live = "Live examples: Float on Trails (built with Trails) and this site (built with Rush)."
+
+[guide]
+label = "guide"
+pages = "pages"
+lead = "Read in order, or jump to what you need. Every page applies to both frameworks."
+back = "← all pages"
+mistake = "Found a mistake? Open an issue on GitHub."
+
+[notfound]
+title = "This page is not in the guide."
+lead = "Check the address, or go back to the index."
+all = "All pages"
+home = "Home"
+
+[notice]
+content = "This page is only available in English. The interface is translated."

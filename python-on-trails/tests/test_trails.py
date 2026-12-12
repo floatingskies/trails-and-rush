@@ -198,3 +198,25 @@ def test_output_paths_are_clean_urls() -> None:
     assert output_path("/posts/my-post/") == Path("posts/my-post/index.html")
     with pytest.raises(TrailsError):
         output_path("/../etc")
+
+
+def test_languages_render_prefixed_pages_with_translations(tmp_path: Path) -> None:
+    root = new_site(tmp_path, "site")
+    locales = root / "config/locales"
+    locales.mkdir()
+    (locales / "en.toml").write_text('greet = "Hello"\n', encoding="utf-8")
+    (locales / "pt.toml").write_text('greet = "Olá"\n', encoding="utf-8")
+    routes = root / "config/routes.toml"
+    routes.write_text(
+        'languages = ["en", "pt"]\ndefault_language = "en"\n' + routes.read_text(),
+        encoding="utf-8",
+    )
+    (root / "app/views/pages/home.html").write_text(
+        '<html lang="{{ lang }}">{{ t("greet") }}</html>', encoding="utf-8"
+    )
+
+    report = Site.load(root).build()
+    assert "pt/index.html" in report.files
+    pt = (root / "dist/pt/index.html").read_text(encoding="utf-8")
+    assert "Olá" in pt and 'lang="pt"' in pt
+    assert "Hello" in (root / "dist/index.html").read_text(encoding="utf-8")

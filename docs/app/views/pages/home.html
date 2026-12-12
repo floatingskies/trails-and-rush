@@ -2,16 +2,12 @@
 
 {% block content %}
 <header class="hero">
-  <p class="eyebrow">[ v0.1.0 · MIT · static by design ]</p>
-  <h1>Two frameworks.<br>One set of conventions.</h1>
-  <p class="lead">
-    <strong>Rust on Rush</strong> and <strong>Python on Trails</strong> turn a folder
-    of Markdown and templates into a static site. Same layout, same commands, same
-    output. Pick your language.
-  </p>
+  <p class="eyebrow">{{ t('home.eyebrow') }}</p>
+  <h1>{{ t('home.title1') }}<br>{{ t('home.title2') }}</h1>
+  <p class="lead">{{ t('home.lead') }}</p>
   <p class="hero-links">
-    <a class="btn" href="{{ url('/guia/comecar') }}">Start in 2 minutes</a>
-    <a class="btn ghost" href="{{ url('/guia') }}">Read the guide</a>
+    <a class="btn" href="{{ url('/guia/comecar') }}">{{ t('home.start') }}</a>
+    <a class="btn ghost" href="{{ url('/guia') }}">{{ t('home.read') }}</a>
   </p>
 </header>
 
@@ -22,8 +18,8 @@
     <pre><code>cargo install --path rust-on-rush
 rush init my-site
 cd my-site &amp;&amp; rush serve</code></pre>
-    <p>One binary. No runtime. Builds the site and serves it.</p>
-    <p><a href="{{ url('/guia/rush') }}">Rush details →</a></p>
+    <p>{{ t('home.rust_note') }}</p>
+    <p><a href="{{ url('/guia/rush') }}">{{ t('home.rush_more') }}</a></p>
   </article>
 
   <article class="panel">
@@ -32,15 +28,15 @@ cd my-site &amp;&amp; rush serve</code></pre>
     <pre><code>uv pip install -e python-on-trails
 trails init my-site
 cd my-site &amp;&amp; trails serve</code></pre>
-    <p>Small package. Easy to edit. Runs on Python 3.10+.</p>
-    <p><a href="{{ url('/guia/trails') }}">Trails details →</a></p>
+    <p>{{ t('home.python_note') }}</p>
+    <p><a href="{{ url('/guia/trails') }}">{{ t('home.trails_more') }}</a></p>
   </article>
 </section>
 
 <section class="section">
   <div class="section-head">
-    <h2>The guide</h2>
-    <a class="more" href="{{ url('/guia') }}">all pages →</a>
+    <h2>{{ t('home.guide') }}</h2>
+    <a class="more" href="{{ url('/guia') }}">{{ t('home.all') }}</a>
   </div>
   <ul class="guide-list">
     {% for entry in items[:6] %}
@@ -53,18 +49,14 @@ cd my-site &amp;&amp; trails serve</code></pre>
 </section>
 
 <section class="section callout">
-  <h2>What you get</h2>
+  <h2>{{ t('home.get') }}</h2>
   <ul class="checklist">
-    <li>Project scaffold with <code>init</code>: controllers, models, views, content, assets, CI.</li>
-    <li><code>url()</code> that fixes the subpath on GitHub Pages and GitLab Pages.</li>
-    <li>Clean URLs: <code>/posts/hello</code> becomes <code>dist/posts/hello/index.html</code>.</li>
-    <li>A generated <code>404.html</code> and a <code>.nojekyll</code> file.</li>
-    <li>Warnings instead of broken links for routes that cannot be exported.</li>
+    <li>{{ t('home.get1') }}</li>
+    <li>{{ t('home.get2') }}</li>
+    <li>{{ t('home.get3') }}</li>
+    <li>{{ t('home.get4') }}</li>
+    <li>{{ t('home.get5') }}</li>
   </ul>
-  <p class="muted">
-    Live examples:
-    <a href="https://floatingskies.github.io/float-on-trails/">Float on Trails</a>
-    (built with Trails) and this site (built with Rush).
-  </p>
+  <p class="muted">{{ t('home.live') }}</p>
 </section>
 {% endblock %}

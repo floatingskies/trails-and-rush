@@ -156,105 +156,155 @@ impl Site {
         Ok((out, warnings))
     }
 
-    /// Render every route. Returns pages and warnings; errors are fatal.
+    /// Render every route, once per configured language. The default language
+    /// keeps the plain paths; the others live under `/<lang>`.
     pub fn render_all(&self, base_url: &str) -> Result<(Vec<Rendered>, Vec<String>)> {
         let base = normalize_base(base_url);
-        let renderer = Renderer::new(&self.root.join("app/views"), &base)?;
         let (collections, mut warnings) = self.collections()?;
         let mut pages: Vec<Rendered> = Vec::new();
         let mut seen: HashSet<String> = HashSet::new();
 
-        for route in &self.config.routes {
-            let Some(controller) = self.controllers.get(&route.controller) else {
-                warnings.push(format!(
+        for lang in self.config.language_list() {
+            let strings = self.strings_for(&lang);
+            let renderer = Renderer::new(&self.root.join("app/views"), &base, &strings)?;
+            let prefix = self.config.prefix(&lang);
+            let mut lang_warnings: Vec<String> = Vec::new();
+
+            for route in &self.config.routes {
+                let Some(controller) = self.controllers.get(&route.controller) else {
+                    warnings.push(format!(
                     "route `{}` points to the missing controller `app/controllers/{}.toml` — skipped",
                     route.path, route.controller
                 ));
-                continue;
-            };
+                    continue;
+                };
 
-            let collection = controller
-                .collection
-                .as_ref()
-                .and_then(|name| collections.get(name));
-            if controller.collection.is_some() && collection.is_none() {
-                warnings.push(format!(
-                    "controller `{}` uses the missing model `app/models/{}.toml`",
-                    route.controller,
-                    controller.collection.clone().unwrap_or_default()
-                ));
-            }
-
-            // A route marked dynamic_only depends on request data and cannot be
-            // exported. Say so clearly instead of shipping a broken link.
-            if controller.dynamic_only {
-                warnings.push(format!(
-                    "route `{}` is marked `dynamic_only = true`: it is NOT exported to dist/. \
-                     A static host answers with 404.html for it; `rush serve` still renders it.",
-                    route.path
-                ));
-                continue;
-            }
-
-            let params = route_params(&route.path);
-
-            if params.is_empty() {
-                let html = self.render_page_html(
-                    &renderer,
-                    route,
-                    controller,
-                    collection,
-                    None,
-                    &route.path,
-                )?;
-                if seen.insert(route.path.clone()) {
-                    pages.push(Rendered {
-                        path: route.path.clone(),
-                        html,
-                    });
-                } else {
-                    warnings.push(format!("duplicate route `{}` ignored", route.path));
+                let collection = controller
+                    .collection
+                    .as_ref()
+                    .and_then(|name| collections.get(name));
+                if controller.collection.is_some() && collection.is_none() {
+                    warnings.push(format!(
+                        "controller `{}` uses the missing model `app/models/{}.toml`",
+                        route.controller,
+                        controller.collection.clone().unwrap_or_default()
+                    ));
                 }
-                continue;
-            }
 
-            let Some(collection) = collection else {
-                warnings.push(format!(
+                // A route marked dynamic_only depends on request data and cannot be
+                // exported. Say so clearly instead of shipping a broken link.
+                if controller.dynamic_only {
+                    warnings.push(format!(
+                        "route `{}` is marked `dynamic_only = true`: it is NOT exported to dist/. \
+                     A static host answers with 404.html for it; `rush serve` still renders it.",
+                        route.path
+                    ));
+                    continue;
+                }
+
+                let params = route_params(&route.path);
+
+                if params.is_empty() {
+                    let out = format!("{prefix}{}", route.path);
+                    let html = self.render_page_html(
+                        &renderer,
+                        route,
+                        controller,
+                        collection,
+                        None,
+                        &out,
+                        &route.path,
+                        &lang,
+                    )?;
+                    if seen.insert(out.clone()) {
+                        pages.push(Rendered { path: out, html });
+                    } else {
+                        lang_warnings.push(format!("duplicate route `{}` ignored", route.path));
+                    }
+                    continue;
+                }
+
+                let Some(collection) = collection else {
+                    lang_warnings.push(format!(
                     "route `{}` has parameters but controller `{}` has no `collection`, so it cannot be \
                      exported statically. Add `collection = \"...\"` or set `dynamic_only = true`.",
                     route.path, route.controller
                 ));
-                continue;
-            };
+                    continue;
+                };
 
-            for item in &collection.items {
-                let path = match bind_path(&route.path, item) {
-                    Ok(path) => path,
-                    Err(param) => {
-                        warnings.push(format!(
+                for item in &collection.items {
+                    let path = match bind_path(&route.path, item) {
+                        Ok(path) => path,
+                        Err(param) => {
+                            lang_warnings.push(format!(
                             "skipped `{}`: entry `{}` has no `{param}` value in its front matter",
                             route.path, item.slug
                         ));
-                        continue;
+                            continue;
+                        }
+                    };
+                    let out = format!("{prefix}{path}");
+                    let html = self.render_page_html(
+                        &renderer,
+                        route,
+                        controller,
+                        Some(collection),
+                        Some(item),
+                        &out,
+                        &path,
+                        &lang,
+                    )?;
+                    if seen.insert(out.clone()) {
+                        pages.push(Rendered { path: out, html });
+                    } else {
+                        lang_warnings.push(format!("duplicate output path `{out}` ignored"));
                     }
-                };
-                let html = self.render_page_html(
-                    &renderer,
-                    route,
-                    controller,
-                    Some(collection),
-                    Some(item),
-                    &path,
-                )?;
-                if seen.insert(path.clone()) {
-                    pages.push(Rendered { path, html });
-                } else {
-                    warnings.push(format!("duplicate output path `{path}` ignored"));
                 }
+            }
+
+            if lang == self.config.default_language {
+                warnings.append(&mut lang_warnings);
             }
         }
 
         Ok((pages, warnings))
+    }
+
+    /// Translations of one language, filled in from the default language.
+    pub fn strings_for(&self, lang: &str) -> BTreeMap<String, String> {
+        let mut out = BTreeMap::new();
+        if self.config.default_language != lang {
+            out.extend(self.read_locale(&self.config.default_language));
+        }
+        out.extend(self.read_locale(lang));
+        out
+    }
+
+    fn read_locale(&self, lang: &str) -> BTreeMap<String, String> {
+        let mut out = BTreeMap::new();
+        let path = self.root.join(format!("config/locales/{lang}.toml"));
+        if let Ok(text) = std::fs::read_to_string(&path) {
+            if let Ok(value) = text.parse::<toml::Value>() {
+                flatten_locale("", &value, &mut out);
+            }
+        }
+        out
+    }
+
+    /// Split `/pt/guide` into `("pt", "/guide")`. Unprefixed paths use the
+    /// default language.
+    fn split_language(&self, path: &str) -> (String, String) {
+        let path = normalize_request(path);
+        let mut segments = path.trim_matches('/').splitn(2, '/');
+        let first = segments.next().unwrap_or("");
+        let rest = segments.next().unwrap_or("");
+        let languages = self.config.language_list();
+        if first != self.config.default_language && languages.iter().any(|l| l == first) {
+            (first.to_string(), format!("/{rest}"))
+        } else {
+            (self.config.default_language.clone(), path)
+        }
     }
 
     /// Build the whole static site into `dist/`.
@@ -312,9 +362,18 @@ impl Site {
     /// Render the 404 page, using `app/views/pages/404.html` when it exists.
     pub fn render_404(&self, base_url: &str) -> Result<String> {
         let base = normalize_base(base_url);
-        let renderer = Renderer::new(&self.root.join("app/views"), &base)?;
+        let lang = self.config.default_language.clone();
+        let renderer = Renderer::new(
+            &self.root.join("app/views"),
+            &base,
+            &self.strings_for(&lang),
+        )?;
         let context = json!({
-            "site": self.site_json(&base),
+            "lang": lang,
+            "content_lang": self.config.content_language,
+            "translated": lang == self.config.content_language,
+            "languages": self.languages_json("/404", &lang),
+            "site": self.site_json(&base, &lang),
             "page": {
                 "title": "Page not found",
                 "description": "",
@@ -349,9 +408,14 @@ impl Site {
     /// Render one route for the dev server. `None` means "not found".
     pub fn render_page(&self, request_path: &str, base_url: &str) -> Result<Option<Rendered>> {
         let base = normalize_base(base_url);
-        let renderer = Renderer::new(&self.root.join("app/views"), &base)?;
+        let (lang, path) = self.split_language(request_path);
+        let renderer = Renderer::new(
+            &self.root.join("app/views"),
+            &base,
+            &self.strings_for(&lang),
+        )?;
         let (collections, _) = self.collections()?;
-        let path = normalize_request(request_path);
+        let path = normalize_request(&path);
 
         for route in &self.config.routes {
             let Some(controller) = self.controllers.get(&route.controller) else {
@@ -365,15 +429,18 @@ impl Site {
 
             if params.is_empty() {
                 if normalize_request(&route.path) == path {
+                    let out = normalize_request(request_path);
                     return Ok(Some(Rendered {
-                        path: route.path.clone(),
+                        path: out.clone(),
                         html: self.render_page_html(
                             &renderer,
                             route,
                             controller,
                             collection,
                             None,
+                            &out,
                             &route.path,
+                            &lang,
                         )?,
                     }));
                 }
@@ -400,7 +467,9 @@ impl Site {
                         controller,
                         Some(collection),
                         Some(item),
+                        &normalize_request(request_path),
                         &path,
+                        &lang,
                     )?,
                 }));
             }
@@ -417,30 +486,66 @@ impl Site {
         controller: &Controller,
         collection: Option<&Collection>,
         item: Option<&Item>,
-        path: &str,
+        rendered_path: &str,
+        logical_path: &str,
+        lang: &str,
     ) -> Result<String> {
-        let context = self.context(renderer, route, controller, collection, item, path)?;
+        let context = self.context(
+            renderer,
+            route,
+            controller,
+            collection,
+            item,
+            rendered_path,
+            logical_path,
+            lang,
+        )?;
         renderer.render(&controller.template, &context)
     }
 
-    fn site_json(&self, base: &str) -> Value {
+    fn site_json(&self, base: &str, lang: &str) -> Value {
         json!({
             "title": self.config.title,
             "description": self.config.description,
-            "lang": self.config.lang,
+            "lang": lang,
+            "content_language": self.config.content_language,
             "base_url": base,
             "url": "/",
         })
     }
 
+    /// One entry per language, linked to the same page in that language.
+    fn languages_json(&self, logical_path: &str, current: &str) -> Vec<Value> {
+        self.config
+            .language_list()
+            .iter()
+            .map(|code| {
+                let url = format!("{}{}", self.config.prefix(code), logical_path);
+                json!({
+                    "code": code,
+                    "label": crate::config::language_label(code),
+                    "url": url,
+                    "path": url,
+                    "active": code == current,
+                })
+            })
+            .collect()
+    }
+
     fn nav_json(&self, base: &str, active: Option<&str>) -> Vec<Value> {
+        self.nav_for(base, active, "")
+    }
+
+    fn nav_for(&self, base: &str, active: Option<&str>, prefix: &str) -> Vec<Value> {
         self.config
             .nav_routes()
             .map(|route| {
+                let path = format!("{prefix}{}", route.path);
                 json!({
                     "title": route.title.clone().unwrap_or_else(|| titleize(&route.controller)),
-                    "path": route.path,
-                    "url": join_url(base, &route.path),
+                    "path": path,
+                    "path_plain": route.path,
+                    "url": join_url(base, &path),
                     "active": Some(route.path.as_str()) == active,
                 })
             })
@@ -467,6 +572,8 @@ impl Site {
         collection: Option<&Collection>,
         item: Option<&Item>,
         rendered_path: &str,
+        logical_path: &str,
+        lang: &str,
     ) -> Result<Value> {
         let base = renderer.base_url();
         let title = item
@@ -515,14 +622,19 @@ impl Site {
         });
 
         Ok(json!({
-            "site": self.site_json(base),
+            "lang": lang,
+            "content_lang": self.config.content_language,
+            "translated": lang == self.config.content_language,
+            "languages": self.languages_json(logical_path, lang),
+            "site": self.site_json(base, lang),
             "page": {
                 "title": title,
                 "description": description,
                 "path": rendered_path,
+                "path_plain": logical_path,
                 "url": join_url(base, rendered_path),
             },
-            "nav": self.nav_json(base, Some(route.path.as_str())),
+            "nav": self.nav_for(base, Some(route.path.as_str()), &self.config.prefix(lang)),
             "items": items,
             "item": item.map(|item| self.item_json(item, rendered_path)).unwrap_or(Value::Null),
             "collection": collection_json.unwrap_or(Value::Null),
@@ -578,6 +690,27 @@ pub fn output_path(route_path: &str) -> Result<PathBuf> {
     }
     out.push("index.html");
     Ok(out)
+}
+
+fn flatten_locale(prefix: &str, value: &toml::Value, out: &mut BTreeMap<String, String>) {
+    match value {
+        toml::Value::Table(table) => {
+            for (key, child) in table {
+                let next = if prefix.is_empty() {
+                    key.clone()
+                } else {
+                    format!("{prefix}.{key}")
+                };
+                flatten_locale(&next, child, out);
+            }
+        }
+        toml::Value::String(text) => {
+            out.insert(prefix.to_string(), text.clone());
+        }
+        other => {
+            out.insert(prefix.to_string(), other.to_string());
+        }
+    }
 }
 
 fn normalize_request(path: &str) -> String {
@@ -660,6 +793,42 @@ fn toml_files(dir: &Path) -> Result<Vec<(String, PathBuf)>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn languages_render_prefixed_pages_with_translations() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir_all(root.join("config/locales")).unwrap();
+        std::fs::create_dir_all(root.join("app/controllers")).unwrap();
+        std::fs::create_dir_all(root.join("app/views")).unwrap();
+        std::fs::write(
+            root.join("config/routes.toml"),
+            "title = \"T\"\nlanguages = [\"en\", \"pt\"]\ndefault_language = \"en\"\n\
+             [[routes]]\npath = \"/\"\ncontroller = \"home\"\n",
+        )
+        .unwrap();
+        std::fs::write(root.join("config/locales/en.toml"), "greet = \"Hello\"\n").unwrap();
+        std::fs::write(root.join("config/locales/pt.toml"), "greet = \"Olá\"\n").unwrap();
+        std::fs::write(
+            root.join("app/controllers/home.toml"),
+            "template = \"home.html\"\n",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("app/views/home.html"),
+            "<html lang=\"{{ lang }}\">{{ t('greet') }}</html>",
+        )
+        .unwrap();
+
+        let site = Site::load(root).unwrap();
+        let report = site.build(None).unwrap();
+        assert!(report.files.contains(&"pt/index.html".to_string()));
+        let pt = std::fs::read_to_string(root.join("dist/pt/index.html")).unwrap();
+        assert!(pt.contains("Olá"), "{pt}");
+        assert!(pt.contains("lang=\"pt\""), "{pt}");
+        let en = std::fs::read_to_string(root.join("dist/index.html")).unwrap();
+        assert!(en.contains("Hello"), "{en}");
+    }
 
     #[test]
     fn routes_map_to_clean_urls() {

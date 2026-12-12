@@ -47,6 +47,28 @@ on Trails. Source:
 
 ---
 
+## Languages
+
+Both frameworks publish a site in several languages, with no extra dependency:
+
+```toml
+languages = ["en", "pt", "es", "ja", "zh", "de"]
+default_language = "en"
+content_language = "en"
+```
+
+- The default language keeps the plain paths. The others live under `/<code>/`.
+- `config/locales/<code>.toml` holds the interface strings. Templates call
+  `{{ t('nav.guide') }}`. A missing key falls back to the default language, then
+  to the key itself.
+- The context has `lang`, `translated` and `languages` (code, label, url,
+  active) for the language switcher and the `hreflang` links.
+- Content stays in `content_language`. A page in another language shows the same
+  text, with a notice. Translate the Markdown file or the `content` file to
+  change it.
+
+The documentation site is published in the six languages above.
+
 ## Requirements
 
 **Rust on Rush**

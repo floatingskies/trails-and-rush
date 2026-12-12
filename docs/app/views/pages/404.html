@@ -3,11 +3,11 @@
 {% block content %}
 <header class="hero">
   <p class="eyebrow">[ 404 ]</p>
-  <h1>This page is not in the guide.</h1>
-  <p class="lead">Check the address, or go back to the index.</p>
+  <h1>{{ t('notfound.title') }}</h1>
+  <p class="lead">{{ t('notfound.lead') }}</p>
   <p class="hero-links">
-    <a class="btn" href="{{ url('/guia') }}">All pages</a>
-    <a class="btn ghost" href="{{ url('/') }}">Home</a>
+    <a class="btn" href="{{ url('/guia') }}">{{ t('notfound.all') }}</a>
+    <a class="btn ghost" href="{{ url('/') }}">{{ t('notfound.home') }}</a>
   </p>
 </header>
 {% endblock %}

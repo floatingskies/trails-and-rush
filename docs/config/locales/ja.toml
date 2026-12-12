@@ -1,0 +1,54 @@
+[nav]
+guide = "ガイド"
+install = "インストール"
+github = "GitHub"
+blog = "ブログ"
+
+[side]
+title = "ドキュメント"
+home = "ホーム"
+all = "すべてのページ"
+frameworks = "フレームワーク"
+source = "ソースコード"
+lang = "言語"
+
+[footer]
+built = "Rush & Trails — Rust on Rush で作られたドキュメント。"
+note = "2 つのフレームワーク、1 つの規約。MIT。"
+
+[home]
+eyebrow = "[ v0.1.0 · MIT · 静的サイト ]"
+title1 = "2 つのフレームワーク。"
+title2 = "1 つの規約。"
+lead = "Rust on Rush と Python on Trails は、Markdown とテンプレートのフォルダーを静的サイトに変えます。同じ構成、同じコマンド、同じ出力。言語を選んでください。"
+start = "2 分で開始"
+read = "ガイドを読む"
+rust_note = "単一のバイナリ。ランタイム不要。サイトを生成して配信します。"
+python_note = "小さなパッケージ。編集が簡単。Python 3.10 以上で動作。"
+rush_more = "Rush の詳細 →"
+trails_more = "Trails の詳細 →"
+guide = "ガイド"
+all = "すべてのページ →"
+get = "得られるもの"
+get1 = "init によるプロジェクト構成: コントローラー、モデル、ビュー、コンテンツ、アセット、CI。"
+get2 = "GitHub Pages と GitLab Pages のサブパスを直す url()。"
+get3 = "きれいな URL: /posts/hello は dist/posts/hello/index.html になります。"
+get4 = "生成される 404.html と .nojekyll ファイル。"
+get5 = "書き出せないルートは、壊れたリンクではなく警告で知らせます。"
+live = "公開例: Float on Trails（Trails 製）とこのサイト（Rush 製）。"
+
+[guide]
+label = "ガイド"
+pages = "ページ"
+lead = "順番に読むか、必要なページへ進んでください。どのページも両方のフレームワークに当てはまります。"
+back = "← すべてのページ"
+mistake = "誤りを見つけたら GitHub で issue を作成してください。"
+
+[notfound]
+title = "このページはガイドにありません。"
+lead = "アドレスを確認するか、目次に戻ってください。"
+all = "すべてのページ"
+home = "ホーム"
+
+[notice]
+content = "このページは英語のみです。インターフェースは翻訳されています。"

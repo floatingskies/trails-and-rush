@@ -22,8 +22,9 @@ from .urls import join_url, normalize_base
 class Renderer:
     """One environment per render run, bound to one ``base_url``."""
 
-    def __init__(self, views_dir: Path, base_url: str):
+    def __init__(self, views_dir: Path, base_url: str, strings: dict[str, str] | None = None):
         self.base_url = normalize_base(base_url)
+        self.strings = strings or {}
         views_dir = Path(views_dir)
         loader = FileSystemLoader(str(views_dir)) if views_dir.is_dir() else None
         self.env = Environment(
@@ -35,6 +36,7 @@ class Renderer:
         )
         self.env.globals["url"] = self._url
         self.env.globals["link_to"] = self._link_to
+        self.env.globals["t"] = self._t
 
     def _url(self, target: str) -> str:
         return join_url(self.base_url, str(target))
@@ -42,6 +44,10 @@ class Renderer:
     def _link_to(self, label: str, target: str) -> Markup:
         href = escape(join_url(self.base_url, str(target)))
         return Markup(f'<a href="{href}">{escape(label)}</a>')
+
+    def _t(self, key: str) -> Markup:
+        """Translation of ``key``. A missing key prints itself."""
+        return Markup(escape(self.strings.get(str(key), str(key))))
 
     def has_template(self, name: str) -> bool:
         try:

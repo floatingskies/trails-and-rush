@@ -27,6 +27,15 @@ pub struct SiteConfig {
     pub description: String,
     #[serde(default = "default_lang")]
     pub lang: String,
+    /// Languages the site is published in. Empty means one language.
+    #[serde(default)]
+    pub languages: Vec<String>,
+    /// Language served at the site root. Other languages get a prefix.
+    #[serde(default = "default_lang")]
+    pub default_language: String,
+    /// Language of the Markdown content (one language, many interfaces).
+    #[serde(default = "default_lang")]
+    pub content_language: String,
     #[serde(default)]
     pub routes: Vec<RouteDef>,
 }
@@ -41,6 +50,43 @@ impl SiteConfig {
     pub fn nav_routes(&self) -> impl Iterator<Item = &RouteDef> {
         self.routes.iter().filter(|route| route.nav)
     }
+
+    /// Languages to render, always including the default one first.
+    pub fn language_list(&self) -> Vec<String> {
+        let mut list = Vec::new();
+        list.push(self.default_language.clone());
+        for code in &self.languages {
+            if !list.contains(code) {
+                list.push(code.clone());
+            }
+        }
+        list
+    }
+
+    /// Prefix of a language: empty for the default language.
+    pub fn prefix(&self, lang: &str) -> String {
+        if lang == self.default_language {
+            String::new()
+        } else {
+            format!("/{lang}")
+        }
+    }
+}
+
+/// Native name of a language code, shown in the language switcher.
+pub fn language_label(code: &str) -> String {
+    match code {
+        "en" => "English",
+        "pt" => "Português",
+        "es" => "Español",
+        "ja" => "日本語",
+        "zh" => "中文",
+        "de" => "Deutsch",
+        "fr" => "Français",
+        "it" => "Italiano",
+        other => other,
+    }
+    .to_string()
 }
 
 /// One entry of `[[routes]]`.

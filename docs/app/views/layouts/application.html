@@ -1,11 +1,14 @@
 <!doctype html>
-<html lang="{{ site.lang }}">
+<html lang="{{ lang }}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}{{ page.title }}{% if page.title != site.title %} · {{ site.title }}{% endif %}{% endblock %}</title>
   <meta name="description" content="{{ page.description }}">
   <link rel="canonical" href="{{ url(page.path) }}">
+  {% for language in languages %}
+  <link rel="alternate" hreflang="{{ language.code }}" href="{{ url(language.url) }}">
+  {% endfor %}
   <link rel="stylesheet" href="{{ url('/assets/style.css') }}">
 </head>
 <body>

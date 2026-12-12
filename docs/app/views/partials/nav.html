@@ -1,11 +1,16 @@
 <header class="topbar">
   <div class="topbar-inner">
     <a class="brand" href="{{ url('/') }}"><span class="brand-mark" aria-hidden="true">▍</span>Rush &amp; Trails</a>
-    <nav class="topnav" aria-label="Main">
-      <a href="{{ url('/guia') }}">Guide</a>
-      <a href="{{ url('/guia/instalacao') }}">Install</a>
-      <a href="https://github.com/floatingskies/trails-and-rush">GitHub</a>
-      <a href="https://floatingskies.github.io/float-on-trails/">Blog</a>
+    <nav class="topnav" aria-label="{{ t('side.title') }}">
+      <a href="{{ url('/guia') }}">{{ t('nav.guide') }}</a>
+      <a href="{{ url('/guia/instalacao') }}">{{ t('nav.install') }}</a>
+      <a href="https://github.com/floatingskies/trails-and-rush">{{ t('nav.github') }}</a>
+      <a href="https://floatingskies.github.io/float-on-trails/">{{ t('nav.blog') }}</a>
     </nav>
+    <div class="lang-switch" role="group" aria-label="{{ t('side.lang') }}">
+      {% for language in languages %}
+      <a href="{{ url(language.url) }}" lang="{{ language.code }}" hreflang="{{ language.code }}"{% if language.active %} class="active" aria-current="true"{% endif %}>{{ language.label }}</a>
+      {% endfor %}
+    </div>
   </div>
 </header>

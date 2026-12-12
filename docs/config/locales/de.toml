@@ -1,0 +1,54 @@
+[nav]
+guide = "Anleitung"
+install = "Installieren"
+github = "GitHub"
+blog = "Blog"
+
+[side]
+title = "Dokumentation"
+home = "Start"
+all = "Alle Seiten"
+frameworks = "Frameworks"
+source = "Quellcode"
+lang = "Sprache"
+
+[footer]
+built = "Rush & Trails — Dokumentation, erstellt mit Rust on Rush."
+note = "Zwei Frameworks, ein Satz Konventionen. MIT."
+
+[home]
+eyebrow = "[ v0.1.0 · MIT · statisch gebaut ]"
+title1 = "Zwei Frameworks."
+title2 = "Ein Satz Konventionen."
+lead = "Rust on Rush und Python on Trails machen aus einem Ordner mit Markdown und Vorlagen eine statische Website. Gleiches Layout, gleiche Befehle, gleiche Ausgabe. Wähle deine Sprache."
+start = "In 2 Minuten starten"
+read = "Anleitung lesen"
+rust_note = "Ein Binary. Keine Laufzeit. Baut die Website und liefert sie aus."
+python_note = "Kleines Paket. Leicht zu ändern. Läuft mit Python 3.10+."
+rush_more = "Rush im Detail →"
+trails_more = "Trails im Detail →"
+guide = "Die Anleitung"
+all = "alle Seiten →"
+get = "Was du bekommst"
+get1 = "Projektgerüst mit init: Controller, Modelle, Views, Inhalte, Assets, CI."
+get2 = "url(), das den Unterpfad auf GitHub Pages und GitLab Pages korrigiert."
+get3 = "Saubere URLs: /posts/hello wird zu dist/posts/hello/index.html."
+get4 = "Eine erzeugte 404.html und eine .nojekyll-Datei."
+get5 = "Warnungen statt kaputter Links für Routen, die nicht exportiert werden können."
+live = "Live-Beispiele: Float on Trails (mit Trails gebaut) und diese Seite (mit Rush gebaut)."
+
+[guide]
+label = "Anleitung"
+pages = "Seiten"
+lead = "Lies der Reihe nach oder springe zum Thema. Jede Seite gilt für beide Frameworks."
+back = "← alle Seiten"
+mistake = "Fehler gefunden? Erstelle ein Issue auf GitHub."
+
+[notfound]
+title = "Diese Seite steht nicht in der Anleitung."
+lead = "Prüfe die Adresse oder geh zum Index zurück."
+all = "Alle Seiten"
+home = "Start"
+
+[notice]
+content = "Diese Seite gibt es nur auf Englisch. Die Oberfläche ist übersetzt."

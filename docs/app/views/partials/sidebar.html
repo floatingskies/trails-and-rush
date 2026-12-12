@@ -1,16 +1,16 @@
-<aside class="sidebar" aria-label="Guide">
-  <p class="side-title">Documentation</p>
+<aside class="sidebar" aria-label="{{ t('side.title') }}">
+  <p class="side-title">{{ t('side.title') }}</p>
   <nav class="side-nav">
-    <a href="{{ url('/') }}"{% if page.path == '/' %} class="active" aria-current="page"{% endif %}>Home</a>
-    <a href="{{ url('/guia') }}"{% if page.path == '/guia' %} class="active" aria-current="page"{% endif %}>All pages</a>
+    <a href="{{ url('/') }}"{% if page.path_plain == '/' %} class="active" aria-current="page"{% endif %}>{{ t('side.home') }}</a>
+    <a href="{{ url('/guia') }}"{% if page.path_plain == '/guia' %} class="active" aria-current="page"{% endif %}>{{ t('side.all') }}</a>
     {% for entry in items %}
-    <a href="{{ url(entry.url) }}"{% if page.path == entry.url %} class="active" aria-current="page"{% endif %}>{{ entry.title }}</a>
+    <a href="{{ url(entry.url) }}"{% if page.path_plain == entry.url %} class="active" aria-current="page"{% endif %}>{{ entry.title }}</a>
     {% endfor %}
   </nav>
-  <p class="side-title">Frameworks</p>
+  <p class="side-title">{{ t('side.frameworks') }}</p>
   <nav class="side-nav">
     <a href="{{ url('/guia/rush') }}">Rust on Rush</a>
     <a href="{{ url('/guia/trails') }}">Python on Trails</a>
-    <a href="https://github.com/floatingskies/trails-and-rush">Source code</a>
+    <a href="https://github.com/floatingskies/trails-and-rush">{{ t('side.source') }}</a>
   </nav>
 </aside>

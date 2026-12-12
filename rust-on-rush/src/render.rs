@@ -11,6 +11,7 @@ use crate::html::escape;
 use crate::url::{join_url, normalize_base};
 use crate::{Error, Result};
 use minijinja::Environment;
+use std::collections::BTreeMap;
 use std::path::Path;
 use walkdir::WalkDir;
 
@@ -22,7 +23,13 @@ pub struct Renderer {
 impl Renderer {
     /// Load every file under `app/views/` as a template, named by its relative
     /// path with forward slashes (`pages/about.html`, `layouts/application.html`).
-    pub fn new(views_dir: &Path, base_url: &str) -> Result<Self> {
+    /// `strings` holds the translations of the selected language. Missing keys
+    /// fall back to the key itself.
+    pub fn new(
+        views_dir: &Path,
+        base_url: &str,
+        strings: &BTreeMap<String, String>,
+    ) -> Result<Self> {
         let base = normalize_base(base_url);
         let mut env = Environment::new();
         env.set_trim_blocks(true);
@@ -67,6 +74,14 @@ impl Renderer {
                 ))
             },
         );
+
+        // `t('nav.home')` returns the translation of the selected language.
+        // A missing key prints itself, so a site works before translations exist.
+        let translations = strings.clone();
+        env.add_function("t", move |key: String| {
+            let value = translations.get(&key).cloned().unwrap_or(key);
+            minijinja::Value::from_safe_string(escape(&value))
+        });
 
         Ok(Self {
             env,
@@ -115,7 +130,7 @@ mod tests {
     #[test]
     fn url_and_link_to_use_base_url() {
         let dir = views();
-        let renderer = Renderer::new(dir.path(), "/repo").unwrap();
+        let renderer = Renderer::new(dir.path(), "/repo", &BTreeMap::new()).unwrap();
         let html = renderer.render("page.html", &json!({})).unwrap();
         assert!(html.contains("href=\"/repo/about\""), "{html}");
         assert!(html.contains("<a href=\"/repo/about#x\">Go</a>"), "{html}");
@@ -125,7 +140,7 @@ mod tests {
     fn url_does_not_escape_slashes() {
         let dir = tempfile::tempdir().unwrap();
         fs::write(dir.path().join("x.html"), "{{ url('/assets/style.css') }}").unwrap();
-        let renderer = Renderer::new(dir.path(), "/").unwrap();
+        let renderer = Renderer::new(dir.path(), "/", &BTreeMap::new()).unwrap();
         let html = renderer.render("x.html", &json!({})).unwrap();
         assert_eq!(html, "/assets/style.css");
     }
@@ -133,7 +148,7 @@ mod tests {
     #[test]
     fn root_base_is_unchanged() {
         let dir = views();
-        let renderer = Renderer::new(dir.path(), "/").unwrap();
+        let renderer = Renderer::new(dir.path(), "/", &BTreeMap::new()).unwrap();
         let html = renderer.render("page.html", &json!({})).unwrap();
         assert!(html.contains("href=\"/about\""), "{html}");
     }

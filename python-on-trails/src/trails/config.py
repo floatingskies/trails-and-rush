@@ -24,6 +24,12 @@ class SiteConfig:
     title: str = "My Site"
     description: str = ""
     lang: str = "en"
+    # Languages the site is published in. Empty means one language.
+    languages: list[str] = field(default_factory=list)
+    # Language served at the site root. Other languages get a prefix.
+    default_language: str = "en"
+    # Language of the Markdown content (one language, many interfaces).
+    content_language: str = "en"
     routes: list[Route] = field(default_factory=list)
 
     @classmethod
@@ -44,11 +50,22 @@ class SiteConfig:
             title=raw.get("title", "My Site"),
             description=raw.get("description", ""),
             lang=raw.get("lang", "en"),
+            languages=raw.get("languages", []),
+            default_language=raw.get("default_language", "en"),
+            content_language=raw.get("content_language", "en"),
             routes=routes,
         )
 
     def nav_routes(self) -> list[Route]:
         return [route for route in self.routes if route.nav]
+
+    def language_list(self) -> list[str]:
+        """Languages to render, always including the default one first."""
+        return list(dict.fromkeys([self.default_language, *self.languages]))
+
+    def prefix(self, lang: str) -> str:
+        """Prefix of a language: empty for the default language."""
+        return "" if lang == self.default_language else f"/{lang}"
 
 
 @dataclass
@@ -121,6 +138,20 @@ def load_models(directory: Path) -> dict[str, Model]:
             title=raw.get("title"),
         )
     return out
+
+
+def language_label(code: str) -> str:
+    """Native name of a language code, shown in the language switcher."""
+    return {
+        "en": "English",
+        "pt": "Português",
+        "es": "Español",
+        "ja": "日本語",
+        "zh": "中文",
+        "de": "Deutsch",
+        "fr": "Français",
+        "it": "Italiano",
+    }.get(code, code)
 
 
 def titleize(slug: str) -> str:

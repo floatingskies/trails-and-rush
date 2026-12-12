@@ -33,6 +33,17 @@ public/assets/style.css   documentation theme
 The sidebar is a partial. It lists the guide from `items`, so a new Markdown file
 in `content/guia/` appears in the menu and in the index with no other edit.
 
+## Languages
+
+`config/routes.toml` sets six languages: English (default), Portuguese,
+Spanish, Japanese, Chinese and German. The interface strings live in
+`config/locales/<code>.toml`; the templates read them with `{{ t('nav.guide') }}`.
+The switcher and the `hreflang` links use `languages` from the context.
+
+Non-default languages are published under `/<code>/`, so `/pt/guia/cli/` shows
+the guide with a Portuguese interface. The guide text itself is English; each
+page shows a short notice on the translated routes.
+
 ## Deploy
 
 `.github/workflows/pages.yml` at the repository root builds this folder with the

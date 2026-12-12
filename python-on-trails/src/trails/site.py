@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import shutil
+import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -12,6 +13,7 @@ from .config import (
     Model,
     Route,
     SiteConfig,
+    language_label,
     load_controllers,
     load_models,
     titleize,
@@ -102,78 +104,126 @@ class Site:
     # -- rendering ------------------------------------------------------
 
     def render_all(self, base_url: str) -> tuple[list[Rendered], list[str]]:
-        """Render every route. Returns pages and warnings; errors are fatal."""
+        """Render every route, once per configured language.
+
+        The default language keeps the plain paths; the others live under
+        ``/<lang>``.
+        """
         base = normalize_base(base_url)
-        renderer = Renderer(self.root / "app" / "views", base)
         collections, warnings = self.collections()
         pages: list[Rendered] = []
         seen: set[str] = set()
 
-        for route in self.config.routes:
-            controller = self.controllers.get(route.controller)
-            if controller is None:
-                warnings.append(
-                    f"route `{route.path}` points to the missing controller "
-                    f"`app/controllers/{route.controller}.toml` — skipped"
-                )
-                continue
+        for lang in self.config.language_list():
+            renderer = Renderer(self.root / "app" / "views", base, self.strings_for(lang))
+            prefix = self.config.prefix(lang)
+            lang_warnings: list[str] = []
 
-            collection = (
-                collections.get(controller.collection)
-                if controller.collection
-                else None
-            )
-            if controller.collection and collection is None:
-                warnings.append(
-                    f"controller `{route.controller}` uses the missing model "
-                    f"`app/models/{controller.collection}.toml`"
-                )
-
-            # A route marked dynamic_only depends on request data and cannot be
-            # exported. Say so clearly instead of shipping a broken link.
-            if controller.dynamic_only:
-                warnings.append(
-                    f"route `{route.path}` is marked `dynamic_only = true`: it is NOT "
-                    "exported to dist/. A static host answers with 404.html for it; "
-                    "`trails serve` still renders it."
-                )
-                continue
-
-            params = route_params(route.path)
-
-            if not params:
-                html = self._render(renderer, route, controller, collection, None, route.path)
-                if route.path in seen:
-                    warnings.append(f"duplicate route `{route.path}` ignored")
-                else:
-                    seen.add(route.path)
-                    pages.append(Rendered(path=route.path, html=html))
-                continue
-
-            if collection is None:
-                warnings.append(
-                    f"route `{route.path}` has parameters but controller "
-                    f"`{route.controller}` has no `collection`, so it cannot be exported "
-                    'statically. Add `collection = "..."` or set `dynamic_only = true`.'
-                )
-                continue
-
-            for item in collection.items:
-                path, missing = bind_path(route.path, item)
-                if missing:
-                    warnings.append(
-                        f"skipped `{route.path}`: entry `{item.slug}` has no "
-                        f"`{missing}` value in its front matter"
+            for route in self.config.routes:
+                controller = self.controllers.get(route.controller)
+                if controller is None:
+                    lang_warnings.append(
+                        f"route `{route.path}` points to the missing controller "
+                        f"`app/controllers/{route.controller}.toml` — skipped"
                     )
                     continue
-                html = self._render(renderer, route, controller, collection, item, path)
-                if path in seen:
-                    warnings.append(f"duplicate output path `{path}` ignored")
-                else:
-                    seen.add(path)
-                    pages.append(Rendered(path=path, html=html))
+
+                collection = (
+                    collections.get(controller.collection)
+                    if controller.collection
+                    else None
+                )
+                if controller.collection and collection is None:
+                    lang_warnings.append(
+                        f"controller `{route.controller}` uses the missing model "
+                        f"`app/models/{controller.collection}.toml`"
+                    )
+
+                # A route marked dynamic_only depends on request data and cannot
+                # be exported. Say so clearly instead of shipping a broken link.
+                if controller.dynamic_only:
+                    lang_warnings.append(
+                        f"route `{route.path}` is marked `dynamic_only = true`: it is NOT "
+                        "exported to dist/. A static host answers with 404.html for it; "
+                        "`trails serve` still renders it."
+                    )
+                    continue
+
+                params = route_params(route.path)
+
+                if not params:
+                    out = f"{prefix}{route.path}"
+                    html = self._render(
+                        renderer, route, controller, collection, None, out, route.path, lang
+                    )
+                    if out in seen:
+                        lang_warnings.append(f"duplicate route `{route.path}` ignored")
+                    else:
+                        seen.add(out)
+                        pages.append(Rendered(path=out, html=html))
+                    continue
+
+                if collection is None:
+                    lang_warnings.append(
+                        f"route `{route.path}` has parameters but controller "
+                        f"`{route.controller}` has no `collection`, so it cannot be exported "
+                        'statically. Add `collection = "..."` or set `dynamic_only = true`.'
+                    )
+                    continue
+
+                for item in collection.items:
+                    path, missing = bind_path(route.path, item)
+                    if missing:
+                        lang_warnings.append(
+                            f"skipped `{route.path}`: entry `{item.slug}` has no "
+                            f"`{missing}` value in its front matter"
+                        )
+                        continue
+                    out = f"{prefix}{path}"
+                    html = self._render(
+                        renderer, route, controller, collection, item, out, path, lang
+                    )
+                    if out in seen:
+                        lang_warnings.append(f"duplicate output path `{out}` ignored")
+                    else:
+                        seen.add(out)
+                        pages.append(Rendered(path=out, html=html))
+
+            if lang == self.config.default_language:
+                warnings.extend(lang_warnings)
 
         return pages, warnings
+
+    def strings_for(self, lang: str) -> dict[str, str]:
+        """Translations of one language, filled in from the default language."""
+        out: dict[str, str] = {}
+        if lang != self.config.default_language:
+            out.update(self.read_locale(self.config.default_language))
+        out.update(self.read_locale(lang))
+        return out
+
+    def read_locale(self, lang: str) -> dict[str, str]:
+        path = self.root / "config" / "locales" / f"{lang}.toml"
+        if not path.is_file():
+            return {}
+        try:
+            raw = tomllib.loads(path.read_text(encoding="utf-8"))
+        except (OSError, tomllib.TOMLDecodeError) as error:
+            raise TrailsError(f"config/locales/{lang}.toml: {error}") from error
+        out: dict[str, str] = {}
+        flatten_locale("", raw, out)
+        return out
+
+    def split_language(self, path: str) -> tuple[str, str]:
+        """Split ``/pt/guide`` into ``("pt", "/guide")``.
+
+        Unprefixed paths use the default language.
+        """
+        path = normalize_request(path)
+        first, _, rest = path.strip("/").partition("/")
+        if first != self.config.default_language and first in self.config.language_list():
+            return first, f"/{rest}"
+        return self.config.default_language, path
 
     def build(self, base_url: str | None = None) -> BuildReport:
         """Build the whole static site into ``dist/``."""
@@ -216,9 +266,14 @@ class Site:
     def render_404(self, base_url: str) -> str:
         """Render the 404 page, using ``app/views/pages/404.html`` when it exists."""
         base = normalize_base(base_url)
-        renderer = Renderer(self.root / "app" / "views", base)
+        lang = self.config.default_language
+        renderer = Renderer(self.root / "app" / "views", base, self.strings_for(lang))
         context = {
-            "site": self.site_json(base),
+            "lang": lang,
+            "content_lang": self.config.content_language,
+            "translated": lang == self.config.content_language,
+            "languages": self.languages_json("/404", lang),
+            "site": self.site_json(base, lang),
             "page": {
                 "title": "Page not found",
                 "description": "",
@@ -247,9 +302,10 @@ class Site:
     def render_page(self, request_path: str, base_url: str) -> Rendered | None:
         """Render one route for the dev server. ``None`` means "not found"."""
         base = normalize_base(base_url)
-        renderer = Renderer(self.root / "app" / "views", base)
+        lang, requested = self.split_language(request_path)
+        renderer = Renderer(self.root / "app" / "views", base, self.strings_for(lang))
         collections, _ = self.collections()
-        path = normalize_request(request_path)
+        path = normalize_request(requested)
 
         for route in self.config.routes:
             controller = self.controllers.get(route.controller)
@@ -264,10 +320,11 @@ class Site:
 
             if not params:
                 if normalize_request(route.path) == path:
+                    out = normalize_request(request_path)
                     return Rendered(
-                        path=route.path,
+                        path=out,
                         html=self._render(
-                            renderer, route, controller, collection, None, route.path
+                            renderer, route, controller, collection, None, out, route.path, lang
                         ),
                     )
                 continue
@@ -290,7 +347,16 @@ class Site:
             if item is not None:
                 return Rendered(
                     path=path,
-                    html=self._render(renderer, route, controller, collection, item, path),
+                    html=self._render(
+                        renderer,
+                        route,
+                        controller,
+                        collection,
+                        item,
+                        normalize_request(request_path),
+                        path,
+                        lang,
+                    ),
                 )
 
         return None
@@ -302,31 +368,60 @@ class Site:
         controller: Controller,
         collection: Collection | None,
         item: Item | None,
-        path: str,
+        rendered_path: str,
+        logical_path: str,
+        lang: str,
     ) -> str:
         """Render one page of a route with its own context."""
         return renderer.render(
             controller.template,
-            self.context(renderer, route, controller, collection, item, path),
+            self.context(
+                renderer,
+                route,
+                controller,
+                collection,
+                item,
+                rendered_path,
+                logical_path,
+                lang,
+            ),
         )
 
     # -- context --------------------------------------------------------
 
-    def site_json(self, base: str) -> dict:
+    def site_json(self, base: str, lang: str) -> dict:
         return {
             "title": self.config.title,
             "description": self.config.description,
-            "lang": self.config.lang,
+            "lang": lang,
+            "content_language": self.config.content_language,
             "base_url": base,
             "url": "/",
         }
 
-    def nav_json(self, base: str, active: str | None) -> list[dict]:
+    def languages_json(self, logical_path: str, current: str) -> list[dict]:
+        """One entry per language, linked to the same page in that language."""
+        out = []
+        for code in self.config.language_list():
+            url = f"{self.config.prefix(code)}{logical_path}"
+            out.append(
+                {
+                    "code": code,
+                    "label": language_label(code),
+                    "url": url,
+                    "path": url,
+                    "active": code == current,
+                }
+            )
+        return out
+
+    def nav_json(self, base: str, active: str | None, prefix: str = "") -> list[dict]:
         return [
             {
                 "title": route.title or titleize(route.controller),
-                "path": route.path,
-                "url": route.path,
+                "path": f"{prefix}{route.path}",
+                "path_plain": route.path,
+                "url": f"{prefix}{route.path}",
                 "active": route.path == active,
             }
             for route in self.config.nav_routes()
@@ -349,6 +444,8 @@ class Site:
         collection: Collection | None,
         item: Item | None,
         rendered_path: str,
+        logical_path: str,
+        lang: str,
     ) -> dict:
         base = renderer.base_url
 
@@ -382,19 +479,33 @@ class Site:
             }
 
         return {
-            "site": self.site_json(base),
+            "lang": lang,
+            "content_lang": self.config.content_language,
+            "translated": lang == self.config.content_language,
+            "languages": self.languages_json(logical_path, lang),
+            "site": self.site_json(base, lang),
             "page": {
                 "title": title,
                 "description": description,
                 "path": rendered_path,
+                "path_plain": logical_path,
                 "url": rendered_path,
             },
-            "nav": self.nav_json(base, route.path),
+            "nav": self.nav_json(base, route.path, self.config.prefix(lang)),
             "items": items,
             "item": self.item_json(item, rendered_path) if item else None,
             "collection": collection_json,
             "content_html": content_html,
         }
+
+
+def flatten_locale(prefix: str, value: object, out: dict[str, str]) -> None:
+    """Turn nested TOML into flat ``a.b`` keys."""
+    if isinstance(value, dict):
+        for key, child in value.items():
+            flatten_locale(f"{prefix}.{key}" if prefix else key, child, out)
+    else:
+        out[prefix] = value if isinstance(value, str) else str(value)
 
 
 # -- route helpers -----------------------------------------------------
