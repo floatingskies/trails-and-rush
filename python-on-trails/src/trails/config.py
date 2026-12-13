@@ -24,6 +24,9 @@ class SiteConfig:
     title: str = "My Site"
     description: str = ""
     lang: str = "en"
+    # Absolute public address of the site root, for example
+    # "https://user.github.io/repo". Empty means no sitemap and no robots.txt.
+    url: str = ""
     # Languages the site is published in. Empty means one language.
     languages: list[str] = field(default_factory=list)
     # Language served at the site root. Other languages get a prefix.
@@ -50,6 +53,7 @@ class SiteConfig:
             title=raw.get("title", "My Site"),
             description=raw.get("description", ""),
             lang=raw.get("lang", "en"),
+            url=raw.get("url", ""),
             languages=raw.get("languages", []),
             default_language=raw.get("default_language", "en"),
             content_language=raw.get("content_language", "en"),

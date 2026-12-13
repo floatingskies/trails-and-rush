@@ -192,6 +192,41 @@ def test_parameter_route_without_collection_is_reported(tmp_path: Path) -> None:
     assert any("cannot be exported statically" in warning for warning in report.warnings)
 
 
+def test_draft_entries_are_skipped_by_build_but_previewed(tmp_path: Path) -> None:
+    root = new_site(tmp_path, "drafts")
+    (root / "content/posts/secret.md").write_text(
+        '---\ntitle: "Secret"\ndate: "2026-02-01"\ndraft: true\n---\n\nNot yet.\n',
+        encoding="utf-8",
+    )
+
+    report = Site.load(root).build()
+    assert not (root / "dist/posts/secret").exists(), "a draft was exported"
+    assert any("draft" in warning for warning in report.warnings)
+
+    page = Site.load(root).render_page("/posts/secret", "/")
+    assert page is not None and "Not yet." in page.html
+
+
+def test_url_config_writes_sitemap_and_robots(tmp_path: Path) -> None:
+    root = new_site(tmp_path, "seo")
+    routes = root / "config/routes.toml"
+    routes.write_text(
+        'url = "https://example.com/site/"\n' + routes.read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+
+    report = Site.load(root).build()
+    assert "sitemap.xml" in report.files
+    assert "robots.txt" in report.files
+
+    sitemap = (root / "dist/sitemap.xml").read_text(encoding="utf-8")
+    assert "<loc>https://example.com/site/</loc>" in sitemap
+    assert "https://example.com/site/posts/welcome</loc>" in sitemap
+
+    robots = (root / "dist/robots.txt").read_text(encoding="utf-8")
+    assert "Sitemap: https://example.com/site/sitemap.xml" in robots
+
+
 def test_output_paths_are_clean_urls() -> None:
     assert output_path("/") == Path("index.html")
     assert output_path("/about") == Path("about/index.html")

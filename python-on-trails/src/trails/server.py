@@ -20,6 +20,16 @@ mimetypes.add_type("text/javascript", ".js")
 mimetypes.add_type("font/woff2", ".woff2")
 mimetypes.add_type("image/svg+xml", ".svg")
 
+# The development server listens on localhost only. These headers keep a page
+# opened from it from being framed, sniffed or cached, even if a template
+# forgets them. They are not needed in dist/: static hosts set their own.
+SECURITY_HEADERS = (
+    ("X-Content-Type-Options", "nosniff"),
+    ("Referrer-Policy", "no-referrer"),
+    ("X-Frame-Options", "SAMEORIGIN"),
+    ("Cache-Control", "no-store"),
+)
+
 
 def serve(root: Path | str = ".", port: int = 4000, base_url: str | None = None) -> None:
     site = Site.load(root)
@@ -64,6 +74,8 @@ def _make_handler(site: Site, base: str):
                 self.send_response(302)
                 self.send_header("Location", base + "/")
                 self.send_header("Content-Length", "0")
+                for name, value in SECURITY_HEADERS:
+                    self.send_header(name, value)
                 self.end_headers()
                 return
 
@@ -111,6 +123,8 @@ def _make_handler(site: Site, base: str):
             self.send_response(status)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
+            for name, value in SECURITY_HEADERS:
+                self.send_header(name, value)
             self.end_headers()
             if not head:
                 self.wfile.write(body)

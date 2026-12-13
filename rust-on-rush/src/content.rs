@@ -13,6 +13,11 @@ pub struct Item {
 }
 
 impl Item {
+    /// `draft: true` in front matter keeps an entry out of `build`.
+    pub fn is_draft(&self) -> bool {
+        matches!(self.data.get("draft"), Some(Value::Bool(true)))
+    }
+
     /// Front matter value as plain text, whatever its type.
     pub fn text(&self, key: &str) -> Option<String> {
         match self.data.get(key)? {

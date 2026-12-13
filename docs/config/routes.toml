@@ -2,6 +2,9 @@ base_url = "/"
 title = "Rush & Trails"
 description = "Documentation for Rust on Rush and Python on Trails: two static site frameworks with the same conventions."
 lang = "en"
+# Absolute address of the published site. `build` writes sitemap.xml and
+# robots.txt from it.
+url = "https://floatingskies.github.io/trails-and-rush"
 languages = ["en", "pt", "es", "ja", "zh", "de"]
 default_language = "en"
 content_language = "en"

@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import shutil
+import threading
 import tomllib
 from dataclasses import dataclass, field
+from html import escape as escape_xml
 from pathlib import Path
 
 from . import TrailsError
@@ -21,6 +23,14 @@ from .config import (
 from .content import Item, markdown_to_html, read_markdown, split_front_matter
 from .render import Renderer
 from .urls import join_url, normalize_base
+
+
+# Parsed collections, keyed by the files they come from. `trails serve` calls
+# `collections()` on every request; without this cache it re-reads and re-parses
+# every Markdown file each time. The cache is small and bounded on purpose.
+_COLLECTION_CACHE: dict[tuple, tuple[dict[str, "Collection"], list[str]]] = {}
+_COLLECTION_CACHE_LIMIT = 8
+_COLLECTION_CACHE_LOCK = threading.Lock()
 
 
 @dataclass
@@ -73,13 +83,26 @@ class Site:
 
     # -- data -----------------------------------------------------------
 
-    def collections(self) -> tuple[dict[str, Collection], list[str]]:
-        """Load every model and its entries. Missing directories produce warnings."""
+    def collections(
+        self, include_drafts: bool = False
+    ) -> tuple[dict[str, Collection], list[str]]:
+        """Load every model and its entries. Missing directories produce warnings.
+
+        Entries with ``draft: true`` are skipped unless ``include_drafts`` is set,
+        which the development server does so previews show work in progress.
+        """
+        key = self._collections_key(include_drafts)
+        with _COLLECTION_CACHE_LOCK:
+            cached = _COLLECTION_CACHE.get(key)
+        if cached is not None:
+            return cached
+
         out: dict[str, Collection] = {}
         warnings: list[str] = []
         for name, model in self.models.items():
             directory = self.root / model.source_dir(name)
             items: list[Item] = []
+            drafts = 0
             if directory.is_dir():
                 for path in sorted(directory.rglob("*.md")):
                     raw = path.read_text(encoding="utf-8")
@@ -87,19 +110,52 @@ class Site:
                         data, body = split_front_matter(raw)
                     except TrailsError as error:
                         raise TrailsError(f"{path}: {error}") from error
-                    items.append(
-                        Item(slug=path.stem, data=data, html=markdown_to_html(body))
-                    )
+                    item = Item(slug=path.stem, data=data, html=markdown_to_html(body))
+                    if item.is_draft and not include_drafts:
+                        drafts += 1
+                        continue
+                    items.append(item)
             else:
                 warnings.append(
                     f"collection `{name}`: content directory "
                     f"`{model.source_dir(name)}` does not exist"
                 )
+            if drafts:
+                word = "entry" if drafts == 1 else "entries"
+                warnings.append(
+                    f"collection `{name}`: skipped {drafts} draft {word} "
+                    "(`draft: true`); `trails serve` still shows them"
+                )
             items.sort(key=lambda item: (item.text(model.sort_by) or "", item.slug))
             if not model.ascending:
                 items.reverse()
             out[name] = Collection(name=name, model=model, items=items)
-        return out, warnings
+
+        result = (out, warnings)
+        with _COLLECTION_CACHE_LOCK:
+            if len(_COLLECTION_CACHE) >= _COLLECTION_CACHE_LIMIT:
+                _COLLECTION_CACHE.clear()
+            _COLLECTION_CACHE[key] = result
+        return result
+
+    def _collections_key(self, include_drafts: bool) -> tuple:
+        """Cache key: the model settings plus the name, mtime and size of files."""
+        models = []
+        for name, model in sorted(self.models.items()):
+            source = model.source_dir(name)
+            directory = self.root / source
+            files = []
+            if directory.is_dir():
+                for path in sorted(directory.rglob("*.md")):
+                    try:
+                        stat = path.stat()
+                    except OSError:
+                        continue
+                    files.append(
+                        (path.relative_to(self.root).as_posix(), stat.st_mtime_ns, stat.st_size)
+                    )
+            models.append((name, source, model.sort_by, model.order, tuple(files)))
+        return (str(self.root), include_drafts, tuple(models))
 
     # -- rendering ------------------------------------------------------
 
@@ -110,7 +166,9 @@ class Site:
         ``/<lang>``.
         """
         base = normalize_base(base_url)
-        collections, warnings = self.collections()
+        collections, cached_warnings = self.collections()
+        # Copy: this function appends its own warnings and must not edit the cache.
+        warnings: list[str] = list(cached_warnings)
         pages: list[Rendered] = []
         seen: set[str] = set()
 
@@ -254,6 +312,20 @@ class Site:
         # GitHub Pages runs Jekyll unless this file exists.
         (dist / ".nojekyll").write_text("", encoding="utf-8")
 
+        # A sitemap and a robots.txt need the absolute address of the site.
+        # Without `url` in config/routes.toml there is nothing honest to write.
+        absolute = self.config.url.rstrip("/")
+        if absolute:
+            (dist / "sitemap.xml").write_text(
+                self.render_sitemap(absolute, pages), encoding="utf-8"
+            )
+            (dist / "robots.txt").write_text(
+                "User-agent: *\nAllow: /\n\n"
+                f"Sitemap: {absolute}/sitemap.xml\n",
+                encoding="utf-8",
+            )
+            files.extend(["robots.txt", "sitemap.xml"])
+
         rendered_paths = {page.path for page in pages}
         for route in self.config.nav_routes():
             if route.path not in rendered_paths:
@@ -262,6 +334,18 @@ class Site:
                 )
 
         return BuildReport(base_url=base, files=sorted(files), warnings=warnings)
+
+    def render_sitemap(self, absolute: str, pages: list[Rendered]) -> str:
+        """Sitemap of every exported page, using the absolute site address."""
+        lines = [
+            '<?xml version="1.0" encoding="UTF-8"?>',
+            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+        ]
+        for page in sorted(pages, key=lambda page: page.path):
+            loc = escape_xml(f"{absolute}{page.path}", quote=False)
+            lines.append(f"  <url><loc>{loc}</loc></url>")
+        lines.append("</urlset>")
+        return "\n".join(lines) + "\n"
 
     def render_404(self, base_url: str) -> str:
         """Render the 404 page, using ``app/views/pages/404.html`` when it exists."""
@@ -304,7 +388,7 @@ class Site:
         base = normalize_base(base_url)
         lang, requested = self.split_language(request_path)
         renderer = Renderer(self.root / "app" / "views", base, self.strings_for(lang))
-        collections, _ = self.collections()
+        collections, _ = self.collections(include_drafts=True)
         path = normalize_request(requested)
 
         for route in self.config.routes:
@@ -396,7 +480,7 @@ class Site:
             "lang": lang,
             "content_language": self.config.content_language,
             "base_url": base,
-            "url": "/",
+            "url": self.config.url.rstrip("/"),
         }
 
     def languages_json(self, logical_path: str, current: str) -> list[dict]:

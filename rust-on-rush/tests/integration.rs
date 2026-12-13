@@ -151,6 +151,65 @@ fn build_replaces_dist_and_drops_removed_content() {
 }
 
 #[test]
+fn draft_entries_are_skipped_by_build_but_previewed() {
+    let (_dir, root) = new_site("drafts");
+    fs::write(
+        root.join("content/posts/secret.md"),
+        "---\ntitle: \"Secret\"\ndate: \"2026-02-01\"\ndraft: true\n---\n\nNot yet.\n",
+    )
+    .unwrap();
+
+    let site = Site::load(&root).unwrap();
+    let report = site.build(None).unwrap();
+    assert!(
+        !root.join("dist/posts/secret").exists(),
+        "a draft was exported"
+    );
+    assert!(
+        report.warnings.iter().any(|w| w.contains("draft")),
+        "no warning: {:?}",
+        report.warnings
+    );
+
+    let page = site.render_page("/posts/secret", "/").unwrap();
+    let page = page.expect("draft route should render in serve");
+    assert!(page.html.contains("Not yet."), "{}", page.html);
+}
+
+#[test]
+fn url_config_writes_sitemap_and_robots() {
+    let (_dir, root) = new_site("seo");
+    let routes_path = root.join("config/routes.toml");
+    let routes = read(&routes_path);
+    fs::write(
+        &routes_path,
+        format!("url = \"https://example.com/site/\"\n{routes}"),
+    )
+    .unwrap();
+
+    let site = Site::load(&root).unwrap();
+    let report = site.build(None).unwrap();
+    assert!(report.files.iter().any(|f| f == "sitemap.xml"));
+    assert!(report.files.iter().any(|f| f == "robots.txt"));
+
+    let sitemap = read(&root.join("dist/sitemap.xml"));
+    assert!(
+        sitemap.contains("<loc>https://example.com/site/</loc>"),
+        "{sitemap}"
+    );
+    assert!(
+        sitemap.contains("https://example.com/site/posts/welcome</loc>"),
+        "{sitemap}"
+    );
+
+    let robots = read(&root.join("dist/robots.txt"));
+    assert!(
+        robots.contains("Sitemap: https://example.com/site/sitemap.xml"),
+        "{robots}"
+    );
+}
+
+#[test]
 fn generate_page_creates_controller_view_and_route() {
     let (_dir, root) = new_site("site");
     let files = scaffold::generate_page(&root, "contact", false).unwrap();

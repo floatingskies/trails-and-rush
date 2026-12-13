@@ -83,6 +83,17 @@ TRAILS_GIT: https://github.com/you/trails-and-rush#subdirectory=python-on-trails
 
 The install runs once. Later pipelines restore the cache and skip it.
 
+## Sitemap and robots
+
+Set the absolute address of the published site:
+
+```toml
+url = "https://<user>.github.io/<repo>"
+```
+
+`build` then writes `dist/sitemap.xml`, with every page in every language, and
+`dist/robots.txt`, which points at it. Without `url`, neither file is written.
+
 ## Custom domain
 
 Set the base to the root and add the domain in the host settings:

@@ -60,6 +60,10 @@ python -m venv .venv
 
 - Template errors stop the build with the file name.
 - Front matter is parsed with `yaml.safe_load` and must be a mapping.
+- Entries with `draft: true` are skipped by `build` and shown by `serve`.
+- `url` in the config writes `sitemap.xml` and `robots.txt`.
+- Parsed collections are cached between preview requests, so a reload does not
+  re-read every Markdown file. A changed file is read again.
 - The development server is threaded and prints one line per request.
 - `build` deletes `dist/` before writing.
 

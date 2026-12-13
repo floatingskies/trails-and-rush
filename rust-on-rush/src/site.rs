@@ -92,12 +92,18 @@ impl Site {
     }
 
     /// Load every model and its entries. Missing directories produce warnings.
-    pub fn collections(&self) -> Result<(BTreeMap<String, Collection>, Vec<String>)> {
+    /// Entries with `draft: true` are skipped unless `include_drafts` is set,
+    /// which `rush serve` does so previews show work in progress.
+    pub fn collections(
+        &self,
+        include_drafts: bool,
+    ) -> Result<(BTreeMap<String, Collection>, Vec<String>)> {
         let mut out = BTreeMap::new();
         let mut warnings = Vec::new();
         for (name, model) in &self.models {
             let dir = self.root.join(model.source(name));
             let mut items = Vec::new();
+            let mut drafts = 0usize;
             if dir.is_dir() {
                 let mut files: Vec<PathBuf> = WalkDir::new(&dir)
                     .into_iter()
@@ -123,16 +129,28 @@ impl Site {
                     let raw = std::fs::read_to_string(&file)?;
                     let (data, body) = split_front_matter(&raw)
                         .map_err(|e| Error::msg(format!("{}: {e}", file.display())))?;
-                    items.push(Item {
+                    let item = Item {
                         slug,
                         data,
                         html: markdown_to_html(&body),
-                    });
+                    };
+                    if item.is_draft() && !include_drafts {
+                        drafts += 1;
+                        continue;
+                    }
+                    items.push(item);
                 }
             } else {
                 warnings.push(format!(
                     "collection `{name}`: content directory `{}` does not exist",
                     model.source(name)
+                ));
+            }
+            if drafts > 0 {
+                let word = if drafts == 1 { "entry" } else { "entries" };
+                warnings.push(format!(
+                    "collection `{name}`: skipped {drafts} draft {word} (`draft: true`); \
+                     `rush serve` still shows them"
                 ));
             }
             items.sort_by(|a, b| {
@@ -160,7 +178,7 @@ impl Site {
     /// keeps the plain paths; the others live under `/<lang>`.
     pub fn render_all(&self, base_url: &str) -> Result<(Vec<Rendered>, Vec<String>)> {
         let base = normalize_base(base_url);
-        let (collections, mut warnings) = self.collections()?;
+        let (collections, mut warnings) = self.collections(false)?;
         let mut pages: Vec<Rendered> = Vec::new();
         let mut seen: HashSet<String> = HashSet::new();
 
@@ -342,6 +360,24 @@ impl Site {
         // files and directories that start with an underscore.
         std::fs::write(dist.join(".nojekyll"), "")?;
 
+        // A sitemap and a robots.txt need the absolute address of the site.
+        // Without `url` in config/routes.toml there is nothing honest to write.
+        if let Some(url) = self
+            .config
+            .url
+            .as_deref()
+            .map(|url| url.trim_end_matches('/'))
+            .filter(|url| !url.is_empty())
+        {
+            std::fs::write(dist.join("sitemap.xml"), self.render_sitemap(url, &pages))?;
+            files.push("sitemap.xml".to_string());
+            std::fs::write(
+                dist.join("robots.txt"),
+                format!("User-agent: *\nAllow: /\n\nSitemap: {url}/sitemap.xml\n"),
+            )?;
+            files.push("robots.txt".to_string());
+        }
+
         for route in self.config.nav_routes() {
             if !pages.iter().any(|page| page.path == route.path) {
                 warnings.push(format!(
@@ -357,6 +393,24 @@ impl Site {
             files,
             warnings,
         })
+    }
+
+    /// Sitemap of every exported page, using the absolute site address.
+    fn render_sitemap(&self, absolute: &str, pages: &[Rendered]) -> String {
+        let mut out = String::from(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+             <urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n",
+        );
+        let mut sorted: Vec<&Rendered> = pages.iter().collect();
+        sorted.sort_by(|a, b| a.path.cmp(&b.path));
+        for page in sorted {
+            out.push_str(&format!(
+                "  <url><loc>{}</loc></url>\n",
+                escape(&format!("{absolute}{}", page.path))
+            ));
+        }
+        out.push_str("</urlset>\n");
+        out
     }
 
     /// Render the 404 page, using `app/views/pages/404.html` when it exists.
@@ -414,7 +468,7 @@ impl Site {
             &base,
             &self.strings_for(&lang),
         )?;
-        let (collections, _) = self.collections()?;
+        let (collections, _) = self.collections(true)?;
         let path = normalize_request(&path);
 
         for route in &self.config.routes {
@@ -510,7 +564,7 @@ impl Site {
             "lang": lang,
             "content_language": self.config.content_language,
             "base_url": base,
-            "url": "/",
+            "url": self.config.url.as_deref().unwrap_or("").trim_end_matches('/'),
         })
     }
 

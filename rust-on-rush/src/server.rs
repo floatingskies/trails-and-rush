@@ -10,6 +10,25 @@ use crate::{Error, Result};
 use std::path::{Path, PathBuf};
 use tiny_http::{Header, Method, Response, Server};
 
+/// The development server listens on localhost only. These headers keep a page
+/// opened from it from being framed, sniffed or cached, even if a template
+/// forgets them. They are not needed in dist/: static hosts set their own.
+const SECURITY_HEADERS: [(&str, &str); 4] = [
+    ("X-Content-Type-Options", "nosniff"),
+    ("Referrer-Policy", "no-referrer"),
+    ("X-Frame-Options", "SAMEORIGIN"),
+    ("Cache-Control", "no-store"),
+];
+
+fn security_headers<R: std::io::Read>(mut response: Response<R>) -> Response<R> {
+    for (name, value) in SECURITY_HEADERS {
+        if let Ok(header) = Header::from_bytes(name.as_bytes(), value.as_bytes()) {
+            response = response.with_header(header);
+        }
+    }
+    response
+}
+
 pub fn serve(root: &Path, port: u16, base_url: Option<&str>) -> Result<()> {
     let site = Site::load(root)?;
     let base = normalize_base(base_url.unwrap_or(&site.config.base_url));
@@ -64,9 +83,11 @@ pub fn serve(root: &Path, port: u16, base_url: Option<&str>) -> Result<()> {
         };
 
         if method == Method::Head {
-            let _ = request.respond(Response::empty(200));
+            // Keep the status and the headers, drop the body.
+            let status = response.status_code();
+            let _ = request.respond(security_headers(Response::empty(status)));
         } else {
-            let _ = request.respond(response);
+            let _ = request.respond(security_headers(response));
         }
     }
     Ok(())

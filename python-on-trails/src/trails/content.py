@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 
 import markdown as markdown_lib
@@ -21,6 +22,11 @@ class Item:
     slug: str
     data: dict = field(default_factory=dict)
     html: str = ""
+
+    @property
+    def is_draft(self) -> bool:
+        """``draft: true`` in front matter keeps an entry out of ``build``."""
+        return self.data.get("draft") is True
 
     def text(self, key: str) -> str | None:
         """Front matter value as plain text, whatever its type."""
@@ -84,5 +90,13 @@ def markdown_to_html(text: str) -> str:
     return markdown_lib.markdown(text, extensions=["extra", "sane_lists"])
 
 
+@lru_cache(maxsize=256)
+def _read_markdown_cached(path: str, _mtime_ns: int, _size: int) -> str:
+    """Parse a file once per version. The stamp is part of the cache key."""
+    return markdown_to_html(Path(path).read_text(encoding="utf-8"))
+
+
 def read_markdown(path: Path) -> str:
-    return markdown_to_html(path.read_text(encoding="utf-8"))
+    """Markdown file as HTML, re-parsed only when the file changes."""
+    stat = path.stat()
+    return _read_markdown_cached(str(path), stat.st_mtime_ns, stat.st_size)

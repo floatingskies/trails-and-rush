@@ -106,7 +106,7 @@ Entries are Markdown files with YAML front matter. The file name becomes the
 
 | Variable | Contents |
 | --- | --- |
-| `site.title`, `site.description`, `site.lang`, `site.base_url` | from `config/routes.toml` |
+| `site.title`, `site.description`, `site.lang`, `site.base_url`, `site.url` | from `config/routes.toml` |
 | `page.title`, `page.description`, `page.path`, `page.url` | current page |
 | `nav` | list of `{title, path, url, active}` for `nav = true` routes |
 | `items` | entries of the controller collection |
@@ -157,6 +157,27 @@ dist/.nojekyll                 # keeps GitHub Pages from running Jekyll
 
 A controller marked `dynamic_only = true` cannot be exported. `trails build`
 says so and skips it, instead of publishing a broken link.
+
+## Sitemap, drafts and safety
+
+Set the absolute address of the published site:
+
+```toml
+# config/routes.toml
+url = "https://user.github.io/my-site"
+```
+
+`trails build` then writes `dist/sitemap.xml` (every page, every language) and
+`dist/robots.txt`. Without `url`, neither file is written.
+
+An entry with `draft: true` in its front matter is skipped by `build` with a
+warning, and still shown by `trails serve`. Delete the line to publish.
+
+The development server listens on `127.0.0.1` only and sends
+`X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`,
+`X-Frame-Options: SAMEORIGIN` and `Cache-Control: no-store`. It is not a public
+server. Parsed collections are cached between preview requests; a changed file
+is read again.
 
 ## Deploy
 

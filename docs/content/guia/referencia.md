@@ -12,6 +12,7 @@ summary: "Every field of routes.toml, controllers, models and entries."
 | `title` | `"My Site"` | Site name. |
 | `description` | `""` | Default meta description. |
 | `lang` | `"en"` | Value of `<html lang>`. |
+| `url` | `""` | Absolute address of the site root. When set, `build` writes `sitemap.xml` and `robots.txt`. |
 | `[[routes]]` | — | One block per route. |
 
 Route fields:
@@ -63,6 +64,7 @@ summary: "Optional. Defaults to the first 160 characters."
 - `slug` is the file name.
 - `url` is the entry path; pass it through `url()`.
 - `summary` is filled when absent.
+- `draft: true` keeps the entry out of `build`; `serve` still shows it.
 - Any other key is available in templates.
 
 ## Files the build writes
@@ -73,6 +75,8 @@ summary: "Optional. Defaults to the first 160 characters."
 | `dist/<path>/index.html` | per route |
 | `dist/404.html` | yes |
 | `dist/.nojekyll` | yes |
+| `dist/sitemap.xml` | if `url` is set |
+| `dist/robots.txt` | if `url` is set |
 | `dist/<public files>` | from `public/` |
 
 ## Sorting

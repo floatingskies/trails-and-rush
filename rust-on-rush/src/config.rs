@@ -27,6 +27,11 @@ pub struct SiteConfig {
     pub description: String,
     #[serde(default = "default_lang")]
     pub lang: String,
+    /// Absolute public address of the site root, for example
+    /// `https://user.github.io/repo`. When set, `build` writes `sitemap.xml`
+    /// and `robots.txt`.
+    #[serde(default)]
+    pub url: Option<String>,
     /// Languages the site is published in. Empty means one language.
     #[serde(default)]
     pub languages: Vec<String>,

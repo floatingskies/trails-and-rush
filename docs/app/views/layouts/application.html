@@ -5,9 +5,19 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}{{ page.title }}{% if page.title != site.title %} · {{ site.title }}{% endif %}{% endblock %}</title>
   <meta name="description" content="{{ page.description }}">
+  {% if site.url %}
+  <link rel="canonical" href="{{ (site.url ~ page.path) | safe }}">
+  <meta property="og:url" content="{{ (site.url ~ page.path) | safe }}">
+  {% else %}
   <link rel="canonical" href="{{ url(page.path) }}">
+  {% endif %}
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="{{ page.title }}">
+  <meta property="og:description" content="{{ page.description }}">
+  <meta property="og:site_name" content="{{ site.title }}">
+  <meta name="twitter:card" content="summary">
   {% for language in languages %}
-  <link rel="alternate" hreflang="{{ language.code }}" href="{{ url(language.url) }}">
+  <link rel="alternate" hreflang="{{ language.code }}" href="{% if site.url %}{{ (site.url ~ language.url) | safe }}{% else %}{{ url(language.url) }}{% endif %}">
   {% endfor %}
   <link rel="stylesheet" href="{{ url('/assets/style.css') }}">
 </head>

@@ -56,6 +56,8 @@ cargo run --manifest-path rust-on-rush/Cargo.toml -- build
 
 - Template errors stop the build with a readable message and the file name.
 - Front matter must be a YAML mapping between `---` lines.
+- Entries with `draft: true` are skipped by `build` and shown by `serve`.
+- `url` in the config writes `sitemap.xml` and `robots.txt`.
 - `build` removes `dist/` before writing.
 - Warnings go to standard error; the exit code stays `0`.
 

@@ -69,6 +69,41 @@ content_language = "en"
 
 The documentation site is published in the six languages above.
 
+## Sitemap, drafts and safety
+
+`build` can write two files for search engines. They need the absolute address
+of the site:
+
+```toml
+# config/routes.toml
+url = "https://user.github.io/my-site"
+```
+
+- `dist/sitemap.xml` lists every exported page, in every language.
+- `dist/robots.txt` points at the sitemap.
+- Templates get `site.url` for canonical links.
+- Without `url`, neither file is written. The build never invents an address.
+
+An entry can stay private while you write it:
+
+```markdown
+---
+title: "Not ready"
+draft: true
+---
+```
+
+- `build` skips the entry and prints a warning with the count.
+- `serve` renders it, so you can preview it.
+- Delete the line to publish.
+
+A draft is not a secret. The file is still in the repository.
+
+The preview server answers on `127.0.0.1` only. It sends
+`X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`,
+`X-Frame-Options: SAMEORIGIN` and `Cache-Control: no-store`. It is a
+development tool, not a public server.
+
 ## Requirements
 
 **Rust on Rush**
@@ -431,6 +466,7 @@ nav = true
 | `title` | `"My Site"` | Site name, used by templates and the 404 page. |
 | `description` | `""` | Default meta description. |
 | `lang` | `"en"` | Value of `<html lang>`. |
+| `url` | `""` | Absolute address of the site root. When set, `build` writes `sitemap.xml` and `robots.txt`. |
 | `[[routes]]` | — | One block per route. |
 
 Route fields:
@@ -503,6 +539,7 @@ Body in Markdown.
   `/posts/hello-world`.
 - Any front matter key is available in templates.
 - `slug` and `url` are added by the framework. `summary` is filled when absent.
+- `draft: true` keeps an entry out of `build`; `serve` still shows it.
 - Entries are read from subfolders too, but the slug is always the file name,
   so keep names unique.
 
@@ -547,6 +584,7 @@ Partials see the same context as the page.
 | `site.description` | string | From `config/routes.toml`. |
 | `site.lang` | string | Language for `<html lang>`. |
 | `site.base_url` | string | Normalized base, `/` or `/my-repo`. |
+| `site.url` | string | Absolute site address from `url`, or empty. |
 | `page.title` | string | Route title, entry title, or site title. |
 | `page.description` | string | Route description, entry summary, or site description. |
 | `page.path` | string | The route path, for example `/about`. |
@@ -931,7 +969,6 @@ These frameworks are small on purpose.
 - No live reload. `serve` re-renders each request; reload the browser yourself.
 - No pagination, tags pages, sitemap or RSS. Add them in a view or a controller
   of your own.
-- No drafts. A file in `content/` is published.
 - Slugs come from file names, not from folder paths.
 - `build` rewrites `dist/` completely. No incremental builds.
 - One site per folder.
