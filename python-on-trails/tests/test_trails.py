@@ -8,7 +8,7 @@ import pytest
 
 from trails import TrailsError, scaffold
 from trails.server import relative_path
-from trails.site import Site, output_path
+from trails.site import Site, output_path, tag_slug
 from trails.urls import join_url
 
 
@@ -349,6 +349,14 @@ def test_feed_uses_absolute_links(tmp_path: Path) -> None:
     assert "<feed" in feed
     assert "https://example.com/site/posts/post-0" in feed
     assert "<updated>2026-03-01T00:00:00Z</updated>" in feed
+
+
+def test_tag_slugs_match_the_rust_port() -> None:
+    assert tag_slug("Café") == "cafe"
+    assert tag_slug("Ação") == "acao"
+    assert tag_slug("São Paulo") == "sao-paulo"
+    assert tag_slug("Ström & Übung") == "strom-ubung"
+    assert tag_slug("日本語") == "tag"
 
 
 def test_build_reuses_unchanged_files_and_drops_stale_ones(tmp_path: Path) -> None:

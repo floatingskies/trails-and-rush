@@ -102,6 +102,20 @@ summary: "Optional. Defaults to the first 160 characters."
 | `tag` | Name of the tag on a tag page. `null` elsewhere. |
 | `feed_url` | Path of `/feed.xml` when a model has `feed = true`. |
 
+## Slug das tags
+
+O endereço de uma tag segue uma regra única nos dois ports:
+
+1. A tag fica em minúsculas.
+2. Letra com acento ou ligadura vira a letra base: `Café` → `cafe`, `Ação` →
+   `acao`, `São Paulo` → `sao-paulo`. Ligaduras: `æ` → `ae`, `œ` → `oe`,
+   `ß` → `ss`.
+3. Qualquer outro caractere vira um hífen. Hífens seguidos viram um só.
+4. Se não sobrar nada, o slug é `tag`. Exemplo: `日本語` → `tag`.
+
+Se duas tags geram o mesmo slug, a segunda recebe um número na ordem em que
+aparece: `cafe` e `cafe-2`.
+
 ## Files the build writes
 
 | File | Always |

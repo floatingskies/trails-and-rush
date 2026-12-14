@@ -1109,10 +1109,42 @@ fn entry_slug(path: &Path, directory: &Path) -> String {
         .replace('\\', "/")
 }
 
+/// Lowercase text with Latin diacritics folded to ASCII: `Café` -> `cafe`.
+///
+/// The Python port keeps the same table in `ascii_fold`, so both ports build
+/// the same tag urls.
+fn ascii_fold(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for ch in text.chars().flat_map(char::to_lowercase) {
+        match ch {
+            'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' | 'ā' | 'ă' | 'ą' => out.push('a'),
+            'æ' => out.push_str("ae"),
+            'ç' | 'ć' | 'č' => out.push('c'),
+            'ď' | 'đ' => out.push('d'),
+            'è' | 'é' | 'ê' | 'ë' | 'ē' | 'ĕ' | 'ė' | 'ę' | 'ě' => out.push('e'),
+            'ğ' | 'ĝ' => out.push('g'),
+            'ì' | 'í' | 'î' | 'ï' | 'ī' | 'į' => out.push('i'),
+            'ł' => out.push('l'),
+            'ñ' | 'ń' | 'ň' => out.push('n'),
+            'ò' | 'ó' | 'ô' | 'õ' | 'ö' | 'ø' | 'ō' | 'ő' => out.push('o'),
+            'œ' => out.push_str("oe"),
+            'ř' => out.push('r'),
+            'ś' | 'š' => out.push('s'),
+            'ß' => out.push_str("ss"),
+            'ť' => out.push('t'),
+            'ù' | 'ú' | 'û' | 'ü' | 'ū' | 'ů' | 'ű' => out.push('u'),
+            'ý' | 'ÿ' => out.push('y'),
+            'ź' | 'ž' | 'ż' => out.push('z'),
+            other => out.push(other),
+        }
+    }
+    out
+}
+
 /// Url-safe form of a tag: lowercase ASCII words joined by hyphens.
 fn tag_slug(name: &str) -> String {
     let mut out = String::new();
-    for ch in name.chars().flat_map(char::to_lowercase) {
+    for ch in ascii_fold(name).chars() {
         if ch.is_ascii_alphanumeric() {
             out.push(ch);
         } else if !out.is_empty() && !out.ends_with('-') {
@@ -1251,6 +1283,15 @@ mod tests {
             PathBuf::from("posts/my-post/index.html")
         );
         assert!(output_path("/../etc").is_err());
+    }
+
+    #[test]
+    fn tag_slugs_fold_accents_like_the_python_port() {
+        assert_eq!(tag_slug("Café"), "cafe");
+        assert_eq!(tag_slug("Ação"), "acao");
+        assert_eq!(tag_slug("São Paulo"), "sao-paulo");
+        assert_eq!(tag_slug("Ström & Übung"), "strom-ubung");
+        assert_eq!(tag_slug("日本語"), "tag");
     }
 
     #[test]

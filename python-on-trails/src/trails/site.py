@@ -806,12 +806,43 @@ def entry_slug(path: Path, directory: Path) -> str:
     return path.relative_to(directory).with_suffix("").as_posix()
 
 
+# Latin letters with a diacritic or a ligature, folded to ASCII. The Rust port
+# keeps the same table in `ascii_fold`, so both ports build the same tag urls.
+_FOLD_TO_ASCII = str.maketrans(
+    {
+        "à": "a", "á": "a", "â": "a", "ã": "a", "ä": "a", "å": "a",
+        "ā": "a", "ă": "a", "ą": "a", "æ": "ae",
+        "ç": "c", "ć": "c", "č": "c",
+        "ď": "d", "đ": "d",
+        "è": "e", "é": "e", "ê": "e", "ë": "e", "ē": "e", "ĕ": "e",
+        "ė": "e", "ę": "e", "ě": "e",
+        "ğ": "g", "ĝ": "g",
+        "ì": "i", "í": "i", "î": "i", "ï": "i", "ī": "i", "į": "i",
+        "ł": "l",
+        "ñ": "n", "ń": "n", "ň": "n",
+        "ò": "o", "ó": "o", "ô": "o", "õ": "o", "ö": "o", "ø": "o",
+        "ō": "o", "ő": "o", "œ": "oe",
+        "ř": "r",
+        "ś": "s", "š": "s", "ß": "ss",
+        "ť": "t",
+        "ù": "u", "ú": "u", "û": "u", "ü": "u", "ū": "u", "ů": "u",
+        "ű": "u",
+        "ý": "y", "ÿ": "y",
+        "ź": "z", "ž": "z", "ż": "z",
+    }
+)
+
+
+def ascii_fold(text: str) -> str:
+    """Lowercase text with Latin diacritics folded to ASCII: ``Café`` -> ``cafe``."""
+    return unicodedata.normalize("NFC", text.lower()).translate(_FOLD_TO_ASCII)
+
+
 def tag_slug(name: str) -> str:
     """Url-safe form of a tag: lowercase ASCII words joined by hyphens."""
-    text = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode("ascii")
     out: list[str] = []
-    for char in text.lower():
-        if char.isalnum():
+    for char in ascii_fold(name):
+        if char.isascii() and char.isalnum():
             out.append(char)
         elif out and out[-1] != "-":
             out.append("-")
