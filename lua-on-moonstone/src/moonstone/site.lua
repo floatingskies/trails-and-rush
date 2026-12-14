@@ -610,20 +610,21 @@ function M:render_all(base_url)
         end
       elseif #route_params(route.path) == 0 then
         for _, page_info in ipairs(self:list_pages(collection, route, controller, prefix)) do
-          local out = page_info.path
-          local logical = prefix ~= "" and out:sub(#prefix + 1) or out
-          local ok, html = pcall(function()
-            return self:render_route(renderer, route, controller, collection, nil, out, logical, lang, page_info)
-          end)
-          if ok then
+          if page_info.template ~= controller.template and not renderer:has_template(page_info.template) then
+            if lang == self.config.default_language then
+              warnings[#warnings + 1] = "no `app/views/" .. page_info.template .. "` for the tag pages of `" ..
+                route.path .. "` — skipped"
+            end
+          else
+            local out = page_info.path
+            local logical = prefix ~= "" and out:sub(#prefix + 1) or out
+            local html = self:render_route(renderer, route, controller, collection, nil, out, logical, lang, page_info)
             if seen[out] then
               if lang == self.config.default_language then warnings[#warnings + 1] = "duplicate output path `" .. out .. "` ignored" end
             else
               seen[out] = true
               pages[#pages + 1] = { path = out, html = html }
             end
-          elseif lang == self.config.default_language then
-            warnings[#warnings + 1] = tostring(html)
           end
         end
       elseif not collection then
@@ -641,18 +642,12 @@ function M:render_all(base_url)
             end
           else
             local out = prefix .. path
-            local ok, html = pcall(function()
-              return self:render_route(renderer, route, controller, collection, item, out, path, lang)
-            end)
-            if ok then
-              if seen[out] then
-                if lang == self.config.default_language then warnings[#warnings + 1] = "duplicate output path `" .. out .. "` ignored" end
-              else
-                seen[out] = true
-                pages[#pages + 1] = { path = out, html = html }
-              end
-            elseif lang == self.config.default_language then
-              warnings[#warnings + 1] = tostring(html)
+            local html = self:render_route(renderer, route, controller, collection, item, out, path, lang)
+            if seen[out] then
+              if lang == self.config.default_language then warnings[#warnings + 1] = "duplicate output path `" .. out .. "` ignored" end
+            else
+              seen[out] = true
+              pages[#pages + 1] = { path = out, html = html }
             end
           end
         end
@@ -839,11 +834,9 @@ function M:render_page(request_path, base_url)
         for _, page_info in ipairs(self:list_pages(collection, route, controller, prefix)) do
           if normalize_request(page_info.path) == path then
             local logical = prefix ~= "" and page_info.path:sub(#prefix + 1) or page_info.path
-            local ok, html = pcall(function()
-              return self:render_route(renderer, route, controller, collection, nil,
-                normalize_request(request_path), logical, lang, page_info)
-            end)
-            if ok then return { path = normalize_request(request_path), html = html } end
+            local html = self:render_route(renderer, route, controller, collection, nil,
+              normalize_request(request_path), logical, lang, page_info)
+            return { path = normalize_request(request_path), html = html }
           end
         end
       else
@@ -855,11 +848,9 @@ function M:render_page(request_path, base_url)
               if item_field(item, capture[1]) ~= capture[2] then matches = false; break end
             end
             if matches then
-              local ok, html = pcall(function()
-                return self:render_route(renderer, route, controller, collection, item,
-                  normalize_request(request_path), path, lang)
-              end)
-              if ok then return { path = normalize_request(request_path), html = html } end
+              local html = self:render_route(renderer, route, controller, collection, item,
+                normalize_request(request_path), path, lang)
+              return { path = normalize_request(request_path), html = html }
             end
           end
         end

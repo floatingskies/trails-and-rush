@@ -4,8 +4,8 @@ A static site generator and small web framework written in Lua, built on
 convention over configuration. `moonstone init` writes a complete project;
 `moonstone build` exports plain HTML, CSS and JS into `dist/`, ready for
 GitHub Pages and GitLab Pages. It is the third member of the Trails & Rush
-family, next to [Rust on Rush](../rust-on-rush/README.md) and
-[Python on Trails](../python-on-trails/README.md), with the same conventions
+family, next to [Rust on Rush](https://github.com/floatingskies/rust-on-rush) and
+[Python on Trails](https://github.com/floatingskies/python-on-trails), with the same conventions
 and the same output.
 
 ```

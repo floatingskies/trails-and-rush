@@ -390,10 +390,19 @@ function M:load(name)
   if not file then return nil, "view `" .. name .. "` not found" end
   local source = file:read("*a")
   file:close()
-  local parsed = parse(lex(source))
+  local ok, parsed = pcall(parse, lex(source))
+  if not ok then
+    error("cannot render `" .. name .. "`: " .. tostring(parsed), 0)
+  end
   parsed.name = name
   self.cache[name] = parsed
   return parsed
+end
+
+function M:has_template(name)
+  local ok, template = pcall(function() return self:load(name) end)
+  if not ok then error(template, 0) end
+  return template ~= nil
 end
 
 local function render_nodes(nodes, scope, engine, overrides)
@@ -455,36 +464,46 @@ function M:render(name, context)
   local template, error_message = self:load(name)
   if not template then error(error_message, 0) end
 
-  local chain = {}
-  local current = template
-  local seen = {}
-  while current do
-    if seen[current.name] then error("template inheritance loops at `" .. current.name .. "`", 0) end
-    seen[current.name] = true
-    table.insert(chain, 1, current)
-    if current.extends then
-      local parent, parent_error = self:load(current.extends)
-      if not parent then error(parent_error, 0) end
-      current = parent
-    else
-      current = nil
+  local ok, html = pcall(function()
+    local chain = {}
+    local current = template
+    local seen = {}
+    while current do
+      if seen[current.name] then error("template inheritance loops at `" .. current.name .. "`", 0) end
+      seen[current.name] = true
+      table.insert(chain, 1, current)
+      if current.extends then
+        local parent, parent_error = self:load(current.extends)
+        if not parent then error(parent_error, 0) end
+        current = parent
+      else
+        current = nil
+      end
     end
+
+    local overrides = {}
+    for _, layer in ipairs(chain) do
+      for block_name, body in pairs(layer.blocks) do overrides[block_name] = body end
+    end
+
+    local scope = setmetatable({}, {
+      __index = function(_, key)
+        return context[key] ~= nil and context[key] or self.globals[key]
+      end,
+    })
+    scope._globals = self.globals
+
+    local root_template = chain[1]
+    return render_nodes(root_template.nodes, scope, self, overrides)
+  end)
+  if not ok then
+    local message = tostring(html)
+    if not message:find("^cannot render `") then
+      message = "cannot render `" .. name .. "`: " .. message
+    end
+    error(message, 0)
   end
-
-  local overrides = {}
-  for _, layer in ipairs(chain) do
-    for block_name, body in pairs(layer.blocks) do overrides[block_name] = body end
-  end
-
-  local scope = setmetatable({}, {
-    __index = function(_, key)
-      return context[key] ~= nil and context[key] or self.globals[key]
-    end,
-  })
-  scope._globals = self.globals
-
-  local root_template = chain[1]
-  return render_nodes(root_template.nodes, scope, self, overrides)
+  return html
 end
 
 M.escape = escape
