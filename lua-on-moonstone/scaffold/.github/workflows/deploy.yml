@@ -1,0 +1,69 @@
+name: Deploy site to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+env:
+  # Where the Moonstone CLI comes from.
+  # Empty -> download the latest tarball from floatingskies/lua-on-moonstone
+  # Set   -> clone this repository instead (branch or tag allowed)
+  MOONSTONE_GIT: ""
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Lua
+        run: sudo apt-get update && sudo apt-get install -y lua5.4
+
+      - name: Install Moonstone
+        run: |
+          if [ -n "$MOONSTONE_GIT" ]; then
+            git clone --depth 1 "$MOONSTONE_GIT" "$RUNNER_TEMP/moonstone"
+          else
+            curl -fsSL https://github.com/floatingskies/lua-on-moonstone/archive/refs/heads/main.tar.gz |
+              tar -xz -C "$RUNNER_TEMP"
+            mv "$RUNNER_TEMP/lua-on-moonstone-main" "$RUNNER_TEMP/moonstone"
+          fi
+          lua5.4 "$RUNNER_TEMP/moonstone/bin/moonstone" --version
+
+      - name: Build site
+        run: |
+          REPO="${{ github.event.repository.name }}"
+          OWNER="${{ github.repository_owner }}"
+          if [ "$REPO" = "${OWNER}.github.io" ]; then
+            BASE="/"
+          else
+            BASE="/$REPO"
+          fi
+          echo "base_url=$BASE"
+          lua5.4 "$RUNNER_TEMP/moonstone/bin/moonstone" build --base-url "$BASE"
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

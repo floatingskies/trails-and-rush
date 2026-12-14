@@ -1,8 +1,8 @@
 # Rush & Trails — documentation site
 
-The documentation for both frameworks is itself a site built with **Rust on
-Rush**. It is the proof that the conventions scale past a toy example: two
-collections, a sticky sidebar, a 404 page and 13 pages of content.
+The documentation for all three frameworks is itself a site built with **Rust
+on Rush**. It is the proof that the conventions scale past a toy example: two
+collections, a sticky sidebar, a 404 page and 14 pages of content.
 
 ## Build
 

@@ -1,0 +1,17 @@
+#!/usr/bin/env lua
+-- Moonstone CLI. Run this file from the clone, or install it with `make install`.
+-- The source is looked up next to `bin/` (clone) or under `lib/` (install).
+
+local script = arg[0]
+local directory = script:match("^(.*)[/\\][^/\\]+$") or "."
+local roots = {
+  directory .. "/../src",
+  directory .. "/../lib/lua-on-moonstone/src",
+  "/usr/local/lib/lua-on-moonstone/src",
+}
+for _, root in ipairs(roots) do
+  package.path = root .. "/?.lua;" .. root .. "/?/init.lua;" .. package.path
+end
+
+local cli = require("moonstone.cli")
+os.exit(cli.main(arg))

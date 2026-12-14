@@ -1,0 +1,43 @@
+# GitLab Pages pipeline.
+#
+# Pages requires the artifact to be a directory named `public/`, so the site is
+# built into dist/ and then moved to public/.
+
+image: debian:stable-slim
+
+stages: [deploy]
+
+variables:
+  # Empty -> download the latest tarball from floatingskies/lua-on-moonstone
+  # Set   -> clone this repository instead
+  MOONSTONE_GIT: ""
+
+pages:
+  stage: deploy
+  before_script:
+    - apt-get update && apt-get install -y --no-install-recommends lua5.4 curl ca-certificates git
+    - |
+      if [ -n "$MOONSTONE_GIT" ]; then
+        git clone --depth 1 "$MOONSTONE_GIT" /tmp/moonstone
+      else
+        curl -fsSL https://github.com/floatingskies/lua-on-moonstone/archive/refs/heads/main.tar.gz |
+          tar -xz -C /tmp
+        mv /tmp/lua-on-moonstone-main /tmp/moonstone
+      fi
+      lua5.4 /tmp/moonstone/bin/moonstone --version
+  script:
+    - |
+      if [ "$CI_PROJECT_NAME" = "${CI_PROJECT_ROOT_NAMESPACE}.gitlab.io" ] || [ "$CI_PROJECT_NAME" = "${CI_PROJECT_NAMESPACE}.gitlab.io" ]; then
+        BASE="/"
+      else
+        BASE="/$CI_PROJECT_NAME"
+      fi
+      echo "base_url=$BASE"
+      lua5.4 /tmp/moonstone/bin/moonstone build --base-url "$BASE"
+      rm -rf public
+      mv dist public
+  artifacts:
+    paths:
+      - public
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
