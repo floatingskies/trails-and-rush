@@ -86,6 +86,24 @@ def split_front_matter(raw: str) -> tuple[dict, str]:
     raise TrailsError("unterminated front matter: add a closing `---` line")
 
 
+def item_tags(item: "Item") -> list[str]:
+    """Tags of one entry: a YAML list, or one comma-separated string."""
+    value = item.data.get("tags")
+    if value is None:
+        return []
+    if isinstance(value, str):
+        parts = [part.strip() for part in value.split(",")]
+        return [part for part in parts if part]
+    if isinstance(value, (list, tuple)):
+        out = []
+        for part in value:
+            text = str(part).strip()
+            if text:
+                out.append(text)
+        return out
+    return []
+
+
 def markdown_to_html(text: str) -> str:
     return markdown_lib.markdown(text, extensions=["extra", "sane_lists"])
 

@@ -33,8 +33,22 @@ rush build --base-url /my-site
 | `rush init <name> [--force]` | Creates the full project: layout, pages, a `posts` collection, assets and the two CI files. |
 | `rush generate page <name>` (alias `rush g page`) | Creates `app/controllers/<name>.toml`, `app/views/pages/<name>.html` and a `[[routes]]` entry. |
 | `rush generate collection <name>` (alias `rush g collection`) | Creates the model, `content/<name>/` with a sample entry, index + show views, two controllers and two routes. |
-| `rush serve [--port 4000] [--base-url /subpath]` | Development server. Renders on every request, so preview and build share one code path. |
+| `rush serve [--port 4000] [--base-url /subpath]` | Development server. Renders on every request, with live reload in the browser. Preview and build share one code path. |
 | `rush build [--base-url /subpath]` | Writes `dist/`: pretty URLs, `404.html`, `.nojekyll`, and a copy of `public/`. |
+
+## Collections at scale
+
+`app/models/<name>.toml` takes three extra fields:
+
+| Field | What it does |
+| --- | --- |
+| `per_page` | Splits the list route into `/posts`, `/posts/page/2`, and so on. Templates get `pagination`. |
+| `tags` | Writes `/tags` and `/tags/<tag>` from `app/views/pages/tags.html` and `tag.html`. |
+| `feed` | Writes `dist/feed.xml` (Atom). Needs `url` in `config/routes.toml`. |
+
+`rush build` writes only files whose bytes changed, and deletes files it no
+longer produces. Slugs follow the path inside the content folder; a `slug:` key
+in the front matter wins.
 
 ## Project layout written by `init`
 

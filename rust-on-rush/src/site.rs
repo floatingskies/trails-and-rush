@@ -1,7 +1,7 @@
 //! Load a site, render its routes and export `dist/`.
 
 use crate::config::{titleize, Controller, Model, RouteDef, SiteConfig};
-use crate::content::{markdown_to_html, read_markdown, split_front_matter, Item};
+use crate::content::{item_tags, markdown_to_html, read_markdown, split_front_matter, Item};
 use crate::html::escape;
 use crate::render::Renderer;
 use crate::url::{join_url, normalize_base};
@@ -37,6 +37,20 @@ pub struct Site {
 pub struct Rendered {
     pub path: String,
     pub html: String,
+}
+
+/// One page of a list route: a chunk of a collection, a tag or a tag index.
+#[derive(Default, Clone)]
+pub struct ListPage {
+    pub path: String,
+    pub items: Vec<Item>,
+    pub template: String,
+    pub page: usize,
+    pub page_count: usize,
+    pub page_urls: Vec<String>,
+    pub prev_url: Option<String>,
+    pub next_url: Option<String>,
+    pub tag: Option<String>,
 }
 
 pub struct BuildReport {
@@ -121,14 +135,15 @@ impl Site {
                     .collect();
                 files.sort();
                 for file in files {
-                    let slug = file
-                        .file_stem()
-                        .and_then(|stem| stem.to_str())
-                        .unwrap_or_default()
-                        .to_string();
                     let raw = std::fs::read_to_string(&file)?;
                     let (data, body) = split_front_matter(&raw)
                         .map_err(|e| Error::msg(format!("{}: {e}", file.display())))?;
+                    let slug = data
+                        .get("slug")
+                        .and_then(|value| value.as_str())
+                        .map(|value| value.trim().to_string())
+                        .filter(|value| !value.is_empty())
+                        .unwrap_or_else(|| entry_slug(&file, &dir));
                     let item = Item {
                         slug,
                         data,
@@ -223,21 +238,37 @@ impl Site {
                 let params = route_params(&route.path);
 
                 if params.is_empty() {
-                    let out = format!("{prefix}{}", route.path);
-                    let html = self.render_page_html(
-                        &renderer,
-                        route,
-                        controller,
-                        collection,
-                        None,
-                        &out,
-                        &route.path,
-                        &lang,
-                    )?;
-                    if seen.insert(out.clone()) {
-                        pages.push(Rendered { path: out, html });
-                    } else {
-                        lang_warnings.push(format!("duplicate route `{}` ignored", route.path));
+                    for info in self.list_pages(collection, route, controller, &prefix) {
+                        if info.template != controller.template
+                            && !renderer.has_template(&info.template)
+                        {
+                            lang_warnings.push(format!(
+                                "no `app/views/{}` for the tag pages of `{}` — skipped",
+                                info.template, route.path
+                            ));
+                            continue;
+                        }
+                        let out = info.path.clone();
+                        let logical = out
+                            .strip_prefix(prefix.as_str())
+                            .unwrap_or(&out)
+                            .to_string();
+                        let html = self.render_page_html(
+                            &renderer,
+                            route,
+                            controller,
+                            collection,
+                            None,
+                            &out,
+                            &logical,
+                            &lang,
+                            Some(&info),
+                        )?;
+                        if seen.insert(out.clone()) {
+                            pages.push(Rendered { path: out, html });
+                        } else {
+                            lang_warnings.push(format!("duplicate output path `{out}` ignored"));
+                        }
                     }
                     continue;
                 }
@@ -272,6 +303,7 @@ impl Site {
                         &out,
                         &path,
                         &lang,
+                        None,
                     )?;
                     if seen.insert(out.clone()) {
                         pages.push(Rendered { path: out, html });
@@ -331,34 +363,44 @@ impl Site {
         let (pages, mut warnings) = self.render_all(&base)?;
 
         let dist = self.root.join("dist");
-        if dist.exists() {
-            std::fs::remove_dir_all(&dist)?;
-        }
         std::fs::create_dir_all(&dist)?;
+
+        let mut files = Vec::new();
+        let mut written: HashSet<PathBuf> = HashSet::new();
 
         let public = self.root.join("public");
         if public.is_dir() {
-            copy_tree(&public, &dist)?;
+            for entry in WalkDir::new(&public)
+                .into_iter()
+                .filter_map(|entry| entry.ok())
+                .filter(|entry| entry.file_type().is_file())
+            {
+                let rel = entry
+                    .path()
+                    .strip_prefix(&public)
+                    .map_err(Error::from)?
+                    .to_path_buf();
+                written.insert(rel.clone());
+                write_if_changed(&dist.join(&rel), &std::fs::read(entry.path())?)?;
+            }
         }
 
-        let mut files = Vec::new();
         for page in &pages {
             let rel = output_path(&page.path)?;
-            let target = dist.join(&rel);
-            if let Some(parent) = target.parent() {
-                std::fs::create_dir_all(parent)?;
-            }
-            std::fs::write(&target, &page.html)?;
+            write_if_changed(&dist.join(&rel), page.html.as_bytes())?;
+            written.insert(rel.clone());
             files.push(rel.to_string_lossy().replace('\\', "/"));
         }
 
         // GitHub Pages and GitLab Pages both serve /404.html for unknown urls.
-        std::fs::write(dist.join("404.html"), self.render_404(&base)?)?;
+        write_if_changed(&dist.join("404.html"), self.render_404(&base)?.as_bytes())?;
+        written.insert(PathBuf::from("404.html"));
         files.push("404.html".to_string());
 
         // GitHub Pages runs Jekyll unless this file exists; Jekyll would drop
         // files and directories that start with an underscore.
-        std::fs::write(dist.join(".nojekyll"), "")?;
+        write_if_changed(&dist.join(".nojekyll"), b"")?;
+        written.insert(PathBuf::from(".nojekyll"));
 
         // A sitemap and a robots.txt need the absolute address of the site.
         // Without `url` in config/routes.toml there is nothing honest to write.
@@ -369,13 +411,43 @@ impl Site {
             .map(|url| url.trim_end_matches('/'))
             .filter(|url| !url.is_empty())
         {
-            std::fs::write(dist.join("sitemap.xml"), self.render_sitemap(url, &pages))?;
-            files.push("sitemap.xml".to_string());
-            std::fs::write(
-                dist.join("robots.txt"),
-                format!("User-agent: *\nAllow: /\n\nSitemap: {url}/sitemap.xml\n"),
+            write_if_changed(
+                &dist.join("sitemap.xml"),
+                self.render_sitemap(url, &pages).as_bytes(),
             )?;
+            written.insert(PathBuf::from("sitemap.xml"));
+            files.push("sitemap.xml".to_string());
+            write_if_changed(
+                &dist.join("robots.txt"),
+                format!("User-agent: *\nAllow: /\n\nSitemap: {url}/sitemap.xml\n").as_bytes(),
+            )?;
+            written.insert(PathBuf::from("robots.txt"));
             files.push("robots.txt".to_string());
+
+            if let Some(feed) = self.feed_collection()? {
+                write_if_changed(
+                    &dist.join("feed.xml"),
+                    self.render_feed(url, &feed).as_bytes(),
+                )?;
+                written.insert(PathBuf::from("feed.xml"));
+                files.push("feed.xml".to_string());
+            }
+        }
+
+        // Remove files this build did not write, then prune empty folders.
+        for entry in WalkDir::new(&dist).contents_first(true) {
+            let entry = entry.map_err(|e| Error::msg(e.to_string()))?;
+            let rel = entry.path().strip_prefix(&dist).map_err(Error::from)?;
+            if entry.file_type().is_file() {
+                if !written.contains(rel) {
+                    std::fs::remove_file(entry.path())?;
+                }
+            } else if entry.file_type().is_dir()
+                && !rel.as_os_str().is_empty()
+                && std::fs::read_dir(entry.path())?.next().is_none()
+            {
+                std::fs::remove_dir(entry.path())?;
+            }
         }
 
         for route in self.config.nav_routes() {
@@ -410,6 +482,61 @@ impl Site {
             ));
         }
         out.push_str("</urlset>\n");
+        out
+    }
+
+    /// First collection marked `feed = true`, if any.
+    fn feed_collection(&self) -> Result<Option<Collection>> {
+        let (collections, _) = self.collections(false)?;
+        Ok(collections
+            .into_values()
+            .find(|collection| collection.model.feed && !collection.items.is_empty()))
+    }
+
+    /// Atom feed of the newest entries, with absolute links.
+    fn render_feed(&self, absolute: &str, collection: &Collection) -> String {
+        let items: Vec<&Item> = collection.items.iter().take(20).collect();
+        let updated = items
+            .first()
+            .map(|item| feed_timestamp(item.text("date").as_deref()))
+            .unwrap_or_else(|| feed_timestamp(None));
+        let mut out = String::from(
+            "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n\
+             <feed xmlns=\"http://www.w3.org/2005/Atom\">\n",
+        );
+        out.push_str(&format!(
+            "  <title>{}</title>\n",
+            escape(&self.config.title)
+        ));
+        out.push_str(&format!("  <link href=\"{}/\"/>\n", escape(absolute)));
+        out.push_str(&format!(
+            "  <link rel=\"self\" href=\"{}/feed.xml\"/>\n",
+            escape(absolute)
+        ));
+        out.push_str(&format!("  <id>{}/</id>\n", escape(absolute)));
+        out.push_str(&format!(
+            "  <subtitle>{}</subtitle>\n",
+            escape(&self.config.description)
+        ));
+        out.push_str(&format!("  <updated>{updated}</updated>\n"));
+        for item in items {
+            let link = format!("{absolute}{}", collection.item_path(item));
+            let title = item.text("title").unwrap_or_else(|| titleize(&item.slug));
+            out.push_str("  <entry>\n");
+            out.push_str(&format!("    <title>{}</title>\n", escape(&title)));
+            out.push_str(&format!("    <link href=\"{}\"/>\n", escape(&link)));
+            out.push_str(&format!("    <id>{}</id>\n", escape(&link)));
+            out.push_str(&format!(
+                "    <updated>{}</updated>\n",
+                feed_timestamp(item.text("date").as_deref())
+            ));
+            out.push_str(&format!(
+                "    <summary>{}</summary>\n",
+                escape(&item.summary())
+            ));
+            out.push_str("  </entry>\n");
+        }
+        out.push_str("</feed>\n");
         out
     }
 
@@ -482,8 +609,22 @@ impl Site {
             let params = route_params(&route.path);
 
             if params.is_empty() {
-                if normalize_request(&route.path) == path {
+                let prefix = self.config.prefix(&lang);
+                for info in self.list_pages(collection, route, controller, &prefix) {
+                    if normalize_request(&info.path) != path {
+                        continue;
+                    }
+                    if info.template != controller.template
+                        && !renderer.has_template(&info.template)
+                    {
+                        continue;
+                    }
                     let out = normalize_request(request_path);
+                    let logical = info
+                        .path
+                        .strip_prefix(prefix.as_str())
+                        .unwrap_or(&info.path)
+                        .to_string();
                     return Ok(Some(Rendered {
                         path: out.clone(),
                         html: self.render_page_html(
@@ -493,8 +634,9 @@ impl Site {
                             collection,
                             None,
                             &out,
-                            &route.path,
+                            &logical,
                             &lang,
+                            Some(&info),
                         )?,
                     }));
                 }
@@ -524,11 +666,103 @@ impl Site {
                         &normalize_request(request_path),
                         &path,
                         &lang,
+                        None,
                     )?,
                 }));
             }
         }
         Ok(None)
+    }
+
+    /// Every page a list route exports: its chunks and its tag pages.
+    fn list_pages(
+        &self,
+        collection: Option<&Collection>,
+        route: &RouteDef,
+        controller: &Controller,
+        prefix: &str,
+    ) -> Vec<ListPage> {
+        let base_path = format!("{prefix}{}", route.path);
+        let Some(collection) = collection else {
+            return vec![ListPage {
+                path: base_path,
+                template: controller.template.clone(),
+                page: 1,
+                page_count: 1,
+                ..ListPage::default()
+            }];
+        };
+
+        let model = &collection.model;
+        let items = &collection.items;
+        let per_page = model.per_page.unwrap_or(0);
+        let chunks: Vec<&[Item]> = if per_page > 0 && items.len() > per_page {
+            items.chunks(per_page).collect()
+        } else {
+            vec![items.as_slice()]
+        };
+        let count = chunks.len().max(1);
+        let urls: Vec<String> = (1..=count)
+            .map(|number| {
+                if number == 1 {
+                    base_path.clone()
+                } else {
+                    format!("{base_path}/page/{number}")
+                }
+            })
+            .collect();
+        let groups = if model.tags.is_some() {
+            tag_groups(collection)
+        } else {
+            Vec::new()
+        };
+
+        let mut pages: Vec<ListPage> = Vec::new();
+        for (index, chunk) in chunks.iter().enumerate() {
+            let number = index + 1;
+            pages.push(ListPage {
+                path: urls[index].clone(),
+                items: chunk.to_vec(),
+                template: controller.template.clone(),
+                page: number,
+                page_count: count,
+                page_urls: urls.clone(),
+                prev_url: if number > 1 {
+                    Some(urls[index - 1].clone())
+                } else {
+                    None
+                },
+                next_url: if number < count {
+                    Some(urls[index + 1].clone())
+                } else {
+                    None
+                },
+                tag: None,
+            });
+        }
+
+        if let Some(tag_root) = model.tags.as_deref().filter(|_| !groups.is_empty()) {
+            let tag_prefix = format!("{prefix}{tag_root}");
+            pages.push(ListPage {
+                path: tag_prefix.clone(),
+                template: "pages/tags.html".to_string(),
+                page: 1,
+                page_count: 1,
+                ..ListPage::default()
+            });
+            for (name, slug, entries) in groups {
+                pages.push(ListPage {
+                    path: format!("{tag_prefix}/{slug}"),
+                    items: entries,
+                    template: "pages/tag.html".to_string(),
+                    page: 1,
+                    page_count: 1,
+                    tag: Some(name),
+                    ..ListPage::default()
+                });
+            }
+        }
+        pages
     }
 
     /// Render one page of a route with its own context.
@@ -543,6 +777,7 @@ impl Site {
         rendered_path: &str,
         logical_path: &str,
         lang: &str,
+        page_info: Option<&ListPage>,
     ) -> Result<String> {
         let context = self.context(
             renderer,
@@ -553,8 +788,12 @@ impl Site {
             rendered_path,
             logical_path,
             lang,
+            page_info,
         )?;
-        renderer.render(&controller.template, &context)
+        let template = page_info
+            .map(|info| info.template.as_str())
+            .unwrap_or(controller.template.as_str());
+        renderer.render(template, &context)
     }
 
     fn site_json(&self, base: &str, lang: &str) -> Value {
@@ -628,6 +867,7 @@ impl Site {
         rendered_path: &str,
         logical_path: &str,
         lang: &str,
+        page_info: Option<&ListPage>,
     ) -> Result<Value> {
         let base = renderer.base_url();
         let title = item
@@ -641,9 +881,13 @@ impl Site {
             .filter(|text| !text.is_empty())
             .unwrap_or_else(|| self.config.description.clone());
 
+        let empty: Vec<Item> = Vec::new();
+        let selected: &[Item] = match page_info {
+            Some(info) => &info.items,
+            None => collection.map(|c| c.items.as_slice()).unwrap_or(&empty),
+        };
         let items: Vec<Value> = match collection {
-            Some(collection) => collection
-                .items
+            Some(collection) => selected
                 .iter()
                 .map(|item| {
                     let path = collection.item_path(item);
@@ -651,6 +895,41 @@ impl Site {
                 })
                 .collect(),
             None => Vec::new(),
+        };
+
+        let prefix = self.config.prefix(lang);
+        let tags: Vec<Value> = match collection {
+            Some(collection) if collection.model.tags.is_some() => {
+                let tag_root = collection.model.tags.clone().unwrap_or_default();
+                tag_groups(collection)
+                    .into_iter()
+                    .map(|(name, slug, entries)| {
+                        json!({
+                            "name": name,
+                            "slug": slug,
+                            "url": format!("{prefix}{tag_root}/{slug}"),
+                            "count": entries.len(),
+                        })
+                    })
+                    .collect()
+            }
+            _ => Vec::new(),
+        };
+
+        let pagination = match page_info {
+            Some(info) => json!({
+                "page": info.page,
+                "count": info.page_count,
+                "paths": info.page_urls,
+                "prev": info.prev_url,
+                "next": info.next_url,
+            }),
+            None => Value::Null,
+        };
+        let feed_url = if self.models.values().any(|model| model.feed) {
+            format!("{prefix}/feed.xml")
+        } else {
+            String::new()
         };
 
         // A detail page renders the Markdown body of its entry; a page can also
@@ -693,6 +972,10 @@ impl Site {
             "item": item.map(|item| self.item_json(item, rendered_path)).unwrap_or(Value::Null),
             "collection": collection_json.unwrap_or(Value::Null),
             "content_html": content_html,
+            "pagination": pagination,
+            "tags": tags,
+            "tag": page_info.and_then(|info| info.tag.clone()),
+            "feed_url": feed_url,
         }))
     }
 }
@@ -800,26 +1083,98 @@ fn match_pattern(pattern: &str, path: &str) -> Option<Vec<(String, String)>> {
     Some(captures)
 }
 
-fn copy_tree(from: &Path, to: &Path) -> Result<()> {
-    for entry in WalkDir::new(from)
-        .into_iter()
-        .filter_map(|entry| entry.ok())
-    {
-        let rel = entry.path().strip_prefix(from).map_err(Error::from)?;
-        if rel.as_os_str().is_empty() {
-            continue;
-        }
-        let target = to.join(rel);
-        if entry.file_type().is_dir() {
-            std::fs::create_dir_all(&target)?;
-        } else {
-            if let Some(parent) = target.parent() {
-                std::fs::create_dir_all(parent)?;
-            }
-            std::fs::copy(entry.path(), &target)?;
+/// Write a file only when its bytes differ, so `build` stays incremental.
+fn write_if_changed(target: &Path, data: &[u8]) -> Result<bool> {
+    if let Ok(existing) = std::fs::read(target) {
+        if existing == data {
+            return Ok(false);
         }
     }
-    Ok(())
+    if let Some(parent) = target.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(target, data)?;
+    Ok(true)
+}
+
+/// Slug of an entry: its path inside the content folder, without `.md`.
+///
+/// `content/posts/notes/hello.md` becomes `notes/hello`, so subfolders group
+/// entries without a second collection.
+fn entry_slug(path: &Path, directory: &Path) -> String {
+    let relative = path.strip_prefix(directory).unwrap_or(path);
+    relative
+        .with_extension("")
+        .to_string_lossy()
+        .replace('\\', "/")
+}
+
+/// Url-safe form of a tag: lowercase ASCII words joined by hyphens.
+fn tag_slug(name: &str) -> String {
+    let mut out = String::new();
+    for ch in name.chars().flat_map(char::to_lowercase) {
+        if ch.is_ascii_alphanumeric() {
+            out.push(ch);
+        } else if !out.is_empty() && !out.ends_with('-') {
+            out.push('-');
+        }
+    }
+    let trimmed = out.trim_matches('-').to_string();
+    if trimmed.is_empty() {
+        "tag".to_string()
+    } else {
+        trimmed
+    }
+}
+
+/// Tags of a collection in first-seen order: `(name, slug, entries)`.
+fn tag_groups(collection: &Collection) -> Vec<(String, String, Vec<Item>)> {
+    let mut order: Vec<String> = Vec::new();
+    let mut grouped: BTreeMap<String, Vec<Item>> = BTreeMap::new();
+    for item in &collection.items {
+        for tag in item_tags(item) {
+            if !grouped.contains_key(&tag) {
+                order.push(tag.clone());
+            }
+            grouped.entry(tag).or_default().push(item.clone());
+        }
+    }
+
+    let mut used: HashSet<String> = HashSet::new();
+    let mut out = Vec::new();
+    for tag in order {
+        let base = tag_slug(&tag);
+        let mut candidate = base.clone();
+        let mut number = 2;
+        while used.contains(&candidate) {
+            candidate = format!("{base}-{number}");
+            number += 1;
+        }
+        used.insert(candidate.clone());
+        let items = grouped.remove(&tag).unwrap_or_default();
+        out.push((tag, candidate, items));
+    }
+    out
+}
+
+/// Front matter date as an RFC 3339 stamp, or a safe fallback.
+fn feed_timestamp(date: Option<&str>) -> String {
+    let fallback = "1970-01-01T00:00:00Z".to_string();
+    let Some(date) = date else {
+        return fallback;
+    };
+    let value = date.trim();
+    if value.len() == 10 {
+        return format!("{value}T00:00:00Z");
+    }
+    if value.contains('T') {
+        return if value.ends_with('Z') {
+            value.to_string()
+        } else {
+            format!("{value}Z")
+        };
+    }
+    fallback
 }
 
 fn toml_files(dir: &Path) -> Result<Vec<(String, PathBuf)>> {

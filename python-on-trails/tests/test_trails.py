@@ -255,3 +255,112 @@ def test_languages_render_prefixed_pages_with_translations(tmp_path: Path) -> No
     pt = (root / "dist/pt/index.html").read_text(encoding="utf-8")
     assert "Olá" in pt and 'lang="pt"' in pt
     assert "Hello" in (root / "dist/index.html").read_text(encoding="utf-8")
+
+
+def _add_posts(root: Path, count: int) -> None:
+    for number in range(count):
+        (root / f"content/posts/post-{number}.md").write_text(
+            "---\n"
+            f'title: "Post {number}"\n'
+            f'date: "2026-03-0{number + 1}"\n'
+            "tags: [rust, web]\n"
+            "---\n\n"
+            f"Body {number}.\n",
+            encoding="utf-8",
+        )
+
+
+def test_pagination_splits_a_list_into_pages(tmp_path: Path) -> None:
+    root = new_site(tmp_path, "paged")
+    (root / "content/posts/welcome.md").unlink()
+    _add_posts(root, 3)
+    model = root / "app/models/posts.toml"
+    model.write_text(model.read_text() + 'per_page = 2\n', encoding="utf-8")
+    index = root / "app/views/pages/posts.html"
+    index.write_text(
+        "<html><body>page {{ pagination.page }}/{{ pagination.count }} "
+        "{% for post in items %}{{ post.title }} {% endfor %}"
+        "{% if pagination.next %}<a href=\"{{ url(pagination.next) }}\">next</a>{% endif %}"
+        "</body></html>",
+        encoding="utf-8",
+    )
+
+    report = Site.load(root).build()
+    assert "posts/page/2/index.html" in report.files
+    first = (root / "dist/posts/index.html").read_text(encoding="utf-8")
+    second = (root / "dist/posts/page/2/index.html").read_text(encoding="utf-8")
+    assert "page 1/2" in first and "page 2/2" in second
+    assert "Post 0" not in first and "Post 0" in second
+    assert "/posts/page/2" in first
+
+
+def test_tag_index_and_tag_pages_are_generated(tmp_path: Path) -> None:
+    root = new_site(tmp_path, "tags")
+    _add_posts(root, 1)
+    model = root / "app/models/posts.toml"
+    model.write_text(model.read_text() + 'tags = "/tags"\n', encoding="utf-8")
+    (root / "app/views/pages/tags.html").write_text(
+        "<html><body>{% for tag in tags %}{{ tag.name }}:{{ tag.count }}{% endfor %}</body></html>",
+        encoding="utf-8",
+    )
+    (root / "app/views/pages/tag.html").write_text(
+        "<html><body>{{ tag }}{% for post in items %}{{ post.title }}{% endfor %}</body></html>",
+        encoding="utf-8",
+    )
+
+    report = Site.load(root).build()
+    assert "tags/index.html" in report.files
+    assert "tags/rust/index.html" in report.files
+    index = (root / "dist/tags/index.html").read_text(encoding="utf-8")
+    assert "rust:1" in index and "web:1" in index
+    page = (root / "dist/tags/rust/index.html").read_text(encoding="utf-8")
+    assert "rust" in page and "Post 0" in page
+
+
+def test_slugs_follow_folders_and_front_matter(tmp_path: Path) -> None:
+    root = new_site(tmp_path, "slugs")
+    notes = root / "content/posts/notes"
+    notes.mkdir()
+    (notes / "hello.md").write_text(
+        '---\ntitle: "Hello"\ndate: "2026-04-01"\n---\n\nHi.\n', encoding="utf-8"
+    )
+    (root / "content/posts/renamed.md").write_text(
+        '---\ntitle: "Renamed"\nslug: "custom"\ndate: "2026-04-02"\n---\n\nHi.\n',
+        encoding="utf-8",
+    )
+
+    Site.load(root).build()
+    assert (root / "dist/posts/notes/hello/index.html").is_file()
+    assert (root / "dist/posts/custom/index.html").is_file()
+    assert not (root / "dist/posts/renamed").exists()
+
+
+def test_feed_uses_absolute_links(tmp_path: Path) -> None:
+    root = new_site(tmp_path, "feed")
+    _add_posts(root, 1)
+    model = root / "app/models/posts.toml"
+    model.write_text(model.read_text() + "feed = true\n", encoding="utf-8")
+    routes = root / "config/routes.toml"
+    routes.write_text('url = "https://example.com/site"\n' + routes.read_text(), encoding="utf-8")
+
+    report = Site.load(root).build()
+    assert "feed.xml" in report.files
+    feed = (root / "dist/feed.xml").read_text(encoding="utf-8")
+    assert "<feed" in feed
+    assert "https://example.com/site/posts/post-0" in feed
+    assert "<updated>2026-03-01T00:00:00Z</updated>" in feed
+
+
+def test_build_reuses_unchanged_files_and_drops_stale_ones(tmp_path: Path) -> None:
+    root = new_site(tmp_path, "incremental")
+    Site.load(root).build()
+    stale = root / "dist/old-page/index.html"
+    stale.parent.mkdir(parents=True)
+    stale.write_text("old", encoding="utf-8")
+    keep = root / "dist/about/index.html"
+    before = keep.stat().st_mtime_ns
+
+    report = Site.load(root).build()
+    assert not stale.exists(), "a stale file survived the build"
+    assert keep.stat().st_mtime_ns == before, "an unchanged page was rewritten"
+    assert "about/index.html" in report.files

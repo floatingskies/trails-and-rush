@@ -14,7 +14,7 @@ from urllib.parse import urlsplit
 
 from . import TrailsError
 from .site import Site
-from .urls import normalize_base
+from .urls import join_url, normalize_base
 
 mimetypes.add_type("text/javascript", ".js")
 mimetypes.add_type("font/woff2", ".woff2")
@@ -44,7 +44,8 @@ def serve(root: Path | str = ".", port: int = 4000, base_url: str | None = None)
         f"trails serve — http://127.0.0.1:{port}{'' if base == '/' else base}/",
         flush=True,
     )
-    print(f"base_url = {base}  (Ctrl+C to stop)", flush=True)
+    print(f"base_url = {base}", flush=True)
+    print("live reload: on  (Ctrl+C to stop)", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
@@ -81,6 +82,22 @@ def _make_handler(site: Site, base: str):
 
             relative = relative_path(base, request_path)
 
+            # Dev-only endpoints: the page asks for a token, and reloads when
+            # it changes. They are never part of `trails build`.
+            if relative == "/__trails/live.js":
+                self._send(
+                    200, "text/javascript; charset=utf-8", LIVE_SCRIPT.encode(), head
+                )
+                return
+            if relative == "/__trails/version":
+                self._send(
+                    200,
+                    "text/plain; charset=utf-8",
+                    f"{site_version(site.root)}\n".encode(),
+                    head,
+                )
+                return
+
             static = _public_file(public, relative)
             if static is not None:
                 body = static.read_bytes()
@@ -100,7 +117,7 @@ def _make_handler(site: Site, base: str):
                     self._send(
                         200,
                         "text/html; charset=utf-8",
-                        page.html.encode("utf-8"),
+                        inject_live_reload(page.html, base).encode("utf-8"),
                         head,
                     )
                 else:
@@ -136,6 +153,54 @@ def _make_handler(site: Site, base: str):
             """Keep the default access log quiet; we print one line per request."""
 
     return Handler
+
+
+LIVE_SCRIPT = """(() => {
+  const script = document.currentScript;
+  const url = script && script.src ? new URL('version', script.src) : null;
+  if (!url) return;
+  let token = null;
+  const tick = async () => {
+    try {
+      const response = await fetch(url, { cache: 'no-store' });
+      const next = (await response.text()).trim();
+      if (token === null) token = next;
+      else if (next !== token) { location.reload(); return; }
+    } catch (error) { /* server restarting: try again */ }
+    setTimeout(tick, 1000);
+  };
+  tick();
+})();
+"""
+
+
+def site_version(root: Path) -> str:
+    """Fingerprint of the files `serve` reads, so a change can trigger a reload."""
+    newest = 0
+    count = 0
+    for folder in ("content", "app", "config", "public"):
+        base = root / folder
+        if not base.is_dir():
+            continue
+        for path in base.rglob("*"):
+            if not path.is_file():
+                continue
+            try:
+                stat = path.stat()
+            except OSError:
+                continue
+            newest = max(newest, stat.st_mtime_ns)
+            count += 1
+    return f"{newest}-{count}"
+
+
+def inject_live_reload(html: str, base: str) -> str:
+    """Add the reload script to a rendered page, before its closing body tag."""
+    src = join_url(base, "/__trails/live.js")
+    tag = f'<script src="{src}" defer></script>'
+    if "</body>" in html:
+        return html.replace("</body>", f"{tag}\n</body>", 1)
+    return html + tag
 
 
 def relative_path(base: str, path: str) -> str:

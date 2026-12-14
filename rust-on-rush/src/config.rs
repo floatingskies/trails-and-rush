@@ -141,6 +141,15 @@ pub struct Model {
     /// Optional collection title, used by generated views.
     #[serde(default)]
     pub title: Option<String>,
+    /// Entries per page. Unset means one long list.
+    #[serde(default)]
+    pub per_page: Option<usize>,
+    /// Path of the tag pages, for example `/tags`. Unset means no tag pages.
+    #[serde(default)]
+    pub tags: Option<String>,
+    /// Write an Atom feed of this collection at `/feed.xml`.
+    #[serde(default)]
+    pub feed: bool,
 }
 
 fn default_sort_by() -> String {

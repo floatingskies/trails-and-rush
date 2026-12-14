@@ -50,6 +50,27 @@ impl Item {
     }
 }
 
+/// Tags of one entry: a YAML list, or one comma-separated string.
+pub fn item_tags(item: &Item) -> Vec<String> {
+    match item.data.get("tags") {
+        Some(Value::String(text)) => text
+            .split(',')
+            .map(|part| part.trim().to_string())
+            .filter(|part| !part.is_empty())
+            .collect(),
+        Some(Value::Array(values)) => values
+            .iter()
+            .filter_map(|value| match value {
+                Value::String(text) => Some(text.trim().to_string()),
+                Value::Number(number) => Some(number.to_string()),
+                _ => None,
+            })
+            .filter(|text| !text.is_empty())
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
 /// Split `---` front matter from the Markdown body.
 pub fn split_front_matter(raw: &str) -> Result<(Map<String, Value>, String)> {
     let raw = raw.strip_prefix('\u{feff}').unwrap_or(raw);

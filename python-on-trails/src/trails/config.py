@@ -91,6 +91,12 @@ class Model:
     sort_by: str = "date"
     order: str = "desc"
     title: str | None = None
+    # Entries per page. Zero or unset means one long list.
+    per_page: int | None = None
+    # Path of the tag pages, for example "/tags". Empty means no tag pages.
+    tags: str | None = None
+    # Write an Atom feed of this collection at /feed.xml.
+    feed: bool = False
 
     def source_dir(self, name: str) -> str:
         return self.source or f"content/{name}"
@@ -134,12 +140,16 @@ def load_models(directory: Path) -> dict[str, Model]:
         return out
     for path in sorted(directory.glob("*.toml")):
         raw = read_toml(path, f"app/models/{path.name}")
+        per_page = raw.get("per_page")
         out[path.stem] = Model(
             source=raw.get("source"),
             route=raw.get("route"),
             sort_by=raw.get("sort_by", "date"),
             order=raw.get("order", "desc"),
             title=raw.get("title"),
+            per_page=int(per_page) if per_page else None,
+            tags=raw.get("tags"),
+            feed=bool(raw.get("feed", False)),
         )
     return out
 

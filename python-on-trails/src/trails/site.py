@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-import shutil
 import threading
 import tomllib
+import unicodedata
 from dataclasses import dataclass, field
 from html import escape as escape_xml
 from pathlib import Path
@@ -20,7 +20,7 @@ from .config import (
     load_models,
     titleize,
 )
-from .content import Item, markdown_to_html, read_markdown, split_front_matter
+from .content import Item, item_tags, markdown_to_html, read_markdown, split_front_matter
 from .render import Renderer
 from .urls import join_url, normalize_base
 
@@ -51,6 +51,21 @@ class Collection:
 class Rendered:
     path: str
     html: str
+
+
+@dataclass
+class ListPage:
+    """One page of a list route: a chunk of a collection, a tag or a tag index."""
+
+    path: str
+    items: list[Item] = field(default_factory=list)
+    template: str = ""
+    page: int = 1
+    page_count: int = 1
+    page_urls: list[str] = field(default_factory=list)
+    prev_url: str | None = None
+    next_url: str | None = None
+    tag: str | None = None
 
 
 @dataclass
@@ -110,7 +125,10 @@ class Site:
                         data, body = split_front_matter(raw)
                     except TrailsError as error:
                         raise TrailsError(f"{path}: {error}") from error
-                    item = Item(slug=path.stem, data=data, html=markdown_to_html(body))
+                    slug = data.get("slug")
+                    if not isinstance(slug, str) or not slug.strip():
+                        slug = entry_slug(path, directory)
+                    item = Item(slug=slug, data=data, html=markdown_to_html(body))
                     if item.is_draft and not include_drafts:
                         drafts += 1
                         continue
@@ -210,15 +228,33 @@ class Site:
                 params = route_params(route.path)
 
                 if not params:
-                    out = f"{prefix}{route.path}"
-                    html = self._render(
-                        renderer, route, controller, collection, None, out, route.path, lang
-                    )
-                    if out in seen:
-                        lang_warnings.append(f"duplicate route `{route.path}` ignored")
-                    else:
-                        seen.add(out)
-                        pages.append(Rendered(path=out, html=html))
+                    for info in self.list_pages(collection, route, controller, prefix):
+                        if info.template != controller.template and not renderer.has_template(
+                            info.template
+                        ):
+                            lang_warnings.append(
+                                f"no `app/views/{info.template}` for the tag pages of "
+                                f"`{route.path}` — skipped"
+                            )
+                            continue
+                        out = info.path
+                        logical = out[len(prefix) :] if prefix else out
+                        html = self._render(
+                            renderer,
+                            route,
+                            controller,
+                            collection,
+                            None,
+                            out,
+                            logical,
+                            lang,
+                            page_info=info,
+                        )
+                        if out in seen:
+                            lang_warnings.append(f"duplicate output path `{out}` ignored")
+                        else:
+                            seen.add(out)
+                            pages.append(Rendered(path=out, html=html))
                     continue
 
                 if collection is None:
@@ -289,42 +325,63 @@ class Site:
         pages, warnings = self.render_all(base)
 
         dist = self.root / "dist"
-        if dist.exists():
-            shutil.rmtree(dist)
-        dist.mkdir(parents=True)
+        dist.mkdir(parents=True, exist_ok=True)
+
+        files: list[str] = []
+        written: set[Path] = set()
+
+        def emit(relative: Path, data: str | bytes) -> None:
+            """Write one file, and leave it alone when nothing changed."""
+            target = dist / relative
+            payload = data.encode("utf-8") if isinstance(data, str) else data
+            target.parent.mkdir(parents=True, exist_ok=True)
+            written.add(target.resolve())
+            try:
+                if target.is_file() and target.read_bytes() == payload:
+                    return
+            except OSError:
+                pass
+            target.write_bytes(payload)
 
         public = self.root / "public"
         if public.is_dir():
-            shutil.copytree(public, dist, dirs_exist_ok=True)
+            for path in sorted(public.rglob("*")):
+                if path.is_file():
+                    emit(path.relative_to(public), path.read_bytes())
 
-        files: list[str] = []
         for page in pages:
             relative = output_path(page.path)
-            target = dist / relative
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(page.html, encoding="utf-8")
+            emit(relative, page.html)
             files.append(relative.as_posix())
 
         # GitHub Pages and GitLab Pages both serve /404.html for unknown urls.
-        (dist / "404.html").write_text(self.render_404(base), encoding="utf-8")
+        emit(Path("404.html"), self.render_404(base))
         files.append("404.html")
 
         # GitHub Pages runs Jekyll unless this file exists.
-        (dist / ".nojekyll").write_text("", encoding="utf-8")
+        emit(Path(".nojekyll"), "")
 
-        # A sitemap and a robots.txt need the absolute address of the site.
+        # A sitemap, a robots.txt and a feed need the absolute site address.
         # Without `url` in config/routes.toml there is nothing honest to write.
         absolute = self.config.url.rstrip("/")
         if absolute:
-            (dist / "sitemap.xml").write_text(
-                self.render_sitemap(absolute, pages), encoding="utf-8"
-            )
-            (dist / "robots.txt").write_text(
-                "User-agent: *\nAllow: /\n\n"
-                f"Sitemap: {absolute}/sitemap.xml\n",
-                encoding="utf-8",
+            emit(Path("sitemap.xml"), self.render_sitemap(absolute, pages))
+            emit(
+                Path("robots.txt"),
+                "User-agent: *\nAllow: /\n\n" f"Sitemap: {absolute}/sitemap.xml\n",
             )
             files.extend(["robots.txt", "sitemap.xml"])
+            feed = self.feed_collection()
+            if feed is not None:
+                emit(Path("feed.xml"), self.render_feed(absolute, feed))
+                files.append("feed.xml")
+
+        # Remove files this build did not write, then prune empty folders.
+        for path in sorted(dist.rglob("*"), reverse=True):
+            if path.is_file() and path.resolve() not in written:
+                path.unlink()
+            elif path.is_dir() and not any(path.iterdir()):
+                path.rmdir()
 
         rendered_paths = {page.path for page in pages}
         for route in self.config.nav_routes():
@@ -345,6 +402,44 @@ class Site:
             loc = escape_xml(f"{absolute}{page.path}", quote=False)
             lines.append(f"  <url><loc>{loc}</loc></url>")
         lines.append("</urlset>")
+        return "\n".join(lines) + "\n"
+
+    def feed_collection(self) -> Collection | None:
+        """First collection marked ``feed = true``, if any."""
+        collections, _ = self.collections()
+        for collection in collections.values():
+            if collection.model.feed and collection.items:
+                return collection
+        return None
+
+    def render_feed(self, absolute: str, collection: Collection) -> str:
+        """Atom feed of the newest entries, with absolute links."""
+        items = collection.items[:20]
+        updated = feed_timestamp(items[0].text("date")) if items else feed_timestamp(None)
+        lines = [
+            '<?xml version="1.0" encoding="utf-8"?>',
+            '<feed xmlns="http://www.w3.org/2005/Atom">',
+            f"  <title>{escape_xml(self.config.title)}</title>",
+            f'  <link href="{escape_xml(absolute + "/")}"/>',
+            f'  <link rel="self" href="{escape_xml(absolute + "/feed.xml")}"/>',
+            f"  <id>{escape_xml(absolute + "/")}</id>",
+            f"  <subtitle>{escape_xml(self.config.description)}</subtitle>",
+            f"  <updated>{updated}</updated>",
+        ]
+        for item in items:
+            link = f"{absolute}{collection.item_path(item)}"
+            lines.extend(
+                [
+                    "  <entry>",
+                    f"    <title>{escape_xml(item.text('title') or titleize(item.slug))}</title>",
+                    f'    <link href="{escape_xml(link)}"/>',
+                    f"    <id>{escape_xml(link)}</id>",
+                    f"    <updated>{feed_timestamp(item.text('date'))}</updated>",
+                    f"    <summary>{escape_xml(item.summary())}</summary>",
+                    "  </entry>",
+                ]
+            )
+        lines.append("</feed>")
         return "\n".join(lines) + "\n"
 
     def render_404(self, base_url: str) -> str:
@@ -403,12 +498,28 @@ class Site:
             params = route_params(route.path)
 
             if not params:
-                if normalize_request(route.path) == path:
+                prefix = self.config.prefix(lang)
+                for info in self.list_pages(collection, route, controller, prefix):
+                    if normalize_request(info.path) != path:
+                        continue
+                    if info.template != controller.template and not renderer.has_template(
+                        info.template
+                    ):
+                        continue
                     out = normalize_request(request_path)
+                    logical = info.path[len(prefix) :] if prefix else info.path
                     return Rendered(
                         path=out,
                         html=self._render(
-                            renderer, route, controller, collection, None, out, route.path, lang
+                            renderer,
+                            route,
+                            controller,
+                            collection,
+                            None,
+                            out,
+                            logical,
+                            lang,
+                            page_info=info,
                         ),
                     )
                 continue
@@ -445,6 +556,73 @@ class Site:
 
         return None
 
+    def list_pages(
+        self,
+        collection: Collection | None,
+        route: Route,
+        controller: Controller,
+        prefix: str,
+    ) -> list[ListPage]:
+        """Every page a list route exports: its chunks and its tag pages."""
+        base_path = f"{prefix}{route.path}"
+        if collection is None:
+            return [ListPage(path=base_path, template=controller.template)]
+
+        model = collection.model
+        items = collection.items
+        per_page = model.per_page if model.per_page and model.per_page > 0 else 0
+        chunks = (
+            [items[index : index + per_page] for index in range(0, len(items), per_page)]
+            if per_page and len(items) > per_page
+            else [items]
+        )
+        count = len(chunks)
+        urls = [
+            base_path if number == 1 else f"{base_path}/page/{number}"
+            for number in range(1, count + 1)
+        ]
+        groups = tag_groups(collection) if model.tags else []
+        tags = [
+            {
+                "name": name,
+                "slug": slug,
+                "url": f"{prefix}{model.tags}/{slug}",
+                "count": len(entries),
+            }
+            for name, slug, entries in groups
+        ]
+
+        pages: list[ListPage] = []
+        for number, chunk in enumerate(chunks, start=1):
+            pages.append(
+                ListPage(
+                    path=urls[number - 1],
+                    items=list(chunk),
+                    template=controller.template,
+                    page=number,
+                    page_count=count,
+                    page_urls=list(urls),
+                    prev_url=urls[number - 2] if number > 1 else None,
+                    next_url=urls[number] if number < count else None,
+                )
+            )
+
+        if model.tags and groups:
+            tag_prefix = f"{prefix}{model.tags}"
+            pages.append(
+                ListPage(path=tag_prefix, template="pages/tags.html")
+            )
+            for name, slug, entries in groups:
+                pages.append(
+                    ListPage(
+                        path=f"{tag_prefix}/{slug}",
+                        items=list(entries),
+                        template="pages/tag.html",
+                        tag=name,
+                    )
+                )
+        return pages
+
     def _render(
         self,
         renderer: Renderer,
@@ -455,10 +633,11 @@ class Site:
         rendered_path: str,
         logical_path: str,
         lang: str,
+        page_info: ListPage | None = None,
     ) -> str:
         """Render one page of a route with its own context."""
         return renderer.render(
-            controller.template,
+            page_info.template if page_info else controller.template,
             self.context(
                 renderer,
                 route,
@@ -468,6 +647,7 @@ class Site:
                 rendered_path,
                 logical_path,
                 lang,
+                page_info=page_info,
             ),
         )
 
@@ -530,6 +710,7 @@ class Site:
         rendered_path: str,
         logical_path: str,
         lang: str,
+        page_info: ListPage | None = None,
     ) -> dict:
         base = renderer.base_url
 
@@ -541,10 +722,39 @@ class Site:
             or self.config.description
         )
 
+        selected = (
+            page_info.items
+            if page_info is not None
+            else (collection.items if collection is not None else [])
+        )
         items = []
         if collection is not None:
-            for entry in collection.items:
+            for entry in selected:
                 items.append(self.item_json(entry, collection.item_path(entry)))
+
+        prefix = self.config.prefix(lang)
+        tags: list[dict] = []
+        if collection is not None and collection.model.tags:
+            tags = [
+                {
+                    "name": name,
+                    "slug": slug,
+                    "url": f"{prefix}{collection.model.tags}/{slug}",
+                    "count": len(entries),
+                }
+                for name, slug, entries in tag_groups(collection)
+            ]
+
+        pagination = None
+        if page_info is not None:
+            pagination = {
+                "page": page_info.page,
+                "count": page_info.page_count,
+                "paths": list(page_info.page_urls),
+                "prev": page_info.prev_url,
+                "next": page_info.next_url,
+            }
+        feed_url = f"{prefix}/feed.xml" if self.feed_collection() else ""
 
         # A detail page renders the Markdown body of its entry; a page can also
         # render a Markdown file named by `content` in its controller.
@@ -580,7 +790,69 @@ class Site:
             "item": self.item_json(item, rendered_path) if item else None,
             "collection": collection_json,
             "content_html": content_html,
+            "pagination": pagination,
+            "tags": tags,
+            "tag": page_info.tag if page_info is not None else None,
+            "feed_url": feed_url,
         }
+
+
+def entry_slug(path: Path, directory: Path) -> str:
+    """Slug of an entry: its path inside the content folder, without ``.md``.
+
+    ``content/posts/notes/hello.md`` becomes ``notes/hello``, so subfolders
+    group entries without a second collection.
+    """
+    return path.relative_to(directory).with_suffix("").as_posix()
+
+
+def tag_slug(name: str) -> str:
+    """Url-safe form of a tag: lowercase ASCII words joined by hyphens."""
+    text = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode("ascii")
+    out: list[str] = []
+    for char in text.lower():
+        if char.isalnum():
+            out.append(char)
+        elif out and out[-1] != "-":
+            out.append("-")
+    return "".join(out).strip("-") or "tag"
+
+
+def tag_groups(collection: "Collection") -> list[tuple[str, str, list[Item]]]:
+    """Tags of a collection in first-seen order: ``(name, slug, entries)``."""
+    order: list[str] = []
+    grouped: dict[str, list[Item]] = {}
+    for item in collection.items:
+        for tag in item_tags(item):
+            if tag not in grouped:
+                grouped[tag] = []
+                order.append(tag)
+            grouped[tag].append(item)
+
+    used: set[str] = set()
+    out: list[tuple[str, str, list[Item]]] = []
+    for tag in order:
+        slug = tag_slug(tag)
+        candidate, number = slug, 2
+        while candidate in used:
+            candidate = f"{slug}-{number}"
+            number += 1
+        used.add(candidate)
+        out.append((tag, candidate, grouped[tag]))
+    return out
+
+
+def feed_timestamp(date: str | None) -> str:
+    """Front matter date as an RFC 3339 stamp, or a safe fallback."""
+    fallback = "1970-01-01T00:00:00Z"
+    if not date:
+        return fallback
+    value = date.strip()
+    if len(value) == 10:
+        return f"{value}T00:00:00Z"
+    if "T" in value:
+        return value if value.endswith("Z") else f"{value}Z"
+    return fallback
 
 
 def flatten_locale(prefix: str, value: object, out: dict[str, str]) -> None:

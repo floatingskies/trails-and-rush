@@ -5,7 +5,7 @@
 //! subpath used by GitHub Pages and GitLab Pages.
 
 use crate::site::Site;
-use crate::url::normalize_base;
+use crate::url::{join_url, normalize_base};
 use crate::{Error, Result};
 use std::path::{Path, PathBuf};
 use tiny_http::{Header, Method, Response, Server};
@@ -40,7 +40,8 @@ pub fn serve(root: &Path, port: u16, base_url: Option<&str>) -> Result<()> {
         "rush serve — http://127.0.0.1:{port}{}/",
         if base == "/" { "" } else { &base }
     );
-    println!("base_url = {base}  (Ctrl+C to stop)");
+    println!("base_url = {base}");
+    println!("live reload: on  (Ctrl+C to stop)");
 
     for request in server.incoming_requests() {
         let method = request.method().clone();
@@ -124,6 +125,21 @@ fn dispatch(site: &Site, base: &str, path: &str) -> Reply {
 
     let relative = site_path(base, path);
 
+    // Dev-only endpoints: the page asks for a token, and reloads when it
+    // changes. They are never part of `rush build`.
+    if relative == "/__rush/live.js" {
+        return Reply::Found(
+            "text/javascript; charset=utf-8".to_string(),
+            LIVE_SCRIPT.as_bytes().to_vec(),
+        );
+    }
+    if relative == "/__rush/version" {
+        return Reply::Found(
+            "text/plain; charset=utf-8".to_string(),
+            format!("{}\n", site_version(site.root())).into_bytes(),
+        );
+    }
+
     // Static files from public/ always win, exactly like the build.
     if let Some(file) = public_file(&site.root().join("public"), &relative) {
         match std::fs::read(&file) {
@@ -137,13 +153,67 @@ fn dispatch(site: &Site, base: &str, path: &str) -> Reply {
     match site.render_page(&relative, base) {
         Ok(Some(page)) => Reply::Found(
             "text/html; charset=utf-8".to_string(),
-            page.html.into_bytes(),
+            inject_live_reload(&page.html, base).into_bytes(),
         ),
         Ok(None) => match site.render_404(base) {
             Ok(html) => Reply::Missing(html.into_bytes()),
             Err(e) => Reply::Failed(e.to_string()),
         },
         Err(e) => Reply::Failed(e.to_string()),
+    }
+}
+
+const LIVE_SCRIPT: &str = "(() => {\n\
+  const script = document.currentScript;\n\
+  const url = script && script.src ? new URL('version', script.src) : null;\n\
+  if (!url) return;\n\
+  let token = null;\n\
+  const tick = async () => {\n\
+    try {\n\
+      const response = await fetch(url, { cache: 'no-store' });\n\
+      const next = (await response.text()).trim();\n\
+      if (token === null) token = next;\n\
+      else if (next !== token) { location.reload(); return; }\n\
+    } catch (error) { /* server restarting: try again */ }\n\
+    setTimeout(tick, 1000);\n\
+  };\n\
+  tick();\n\
+})();\n";
+
+/// Fingerprint of the files `serve` reads, so a change can trigger a reload.
+fn site_version(root: &Path) -> String {
+    let mut newest: u128 = 0;
+    let mut count = 0usize;
+    for folder in ["content", "app", "config", "public"] {
+        let base = root.join(folder);
+        if !base.is_dir() {
+            continue;
+        }
+        for entry in walkdir::WalkDir::new(&base)
+            .into_iter()
+            .filter_map(|entry| entry.ok())
+            .filter(|entry| entry.file_type().is_file())
+        {
+            if let Ok(meta) = entry.metadata() {
+                if let Ok(modified) = meta.modified() {
+                    if let Ok(stamp) = modified.duration_since(std::time::UNIX_EPOCH) {
+                        newest = newest.max(stamp.as_nanos());
+                    }
+                }
+            }
+            count += 1;
+        }
+    }
+    format!("{newest}-{count}")
+}
+
+/// Add the reload script to a rendered page, before its closing body tag.
+fn inject_live_reload(html: &str, base: &str) -> String {
+    let src = join_url(base, "/__rush/live.js");
+    let tag = format!("<script src=\"{src}\" defer></script>");
+    match html.rfind("</body>") {
+        Some(index) => format!("{}{tag}\n{}", &html[..index], &html[index..]),
+        None => format!("{html}{tag}"),
     }
 }
 

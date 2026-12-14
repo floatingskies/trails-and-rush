@@ -303,3 +303,134 @@ fn parameter_route_without_collection_is_reported() {
         report.warnings
     );
 }
+
+fn add_posts(root: &Path, count: usize) {
+    for number in 0..count {
+        fs::write(
+            root.join(format!("content/posts/post-{number}.md")),
+            format!(
+                "---\ntitle: \"Post {number}\"\ndate: \"2026-03-0{}\"\ntags: [rust, web]\n---\n\nBody {number}.\n",
+                number + 1
+            ),
+        )
+        .unwrap();
+    }
+}
+
+#[test]
+fn pagination_splits_a_list_into_pages() {
+    let (_dir, root) = new_site("paged");
+    fs::remove_file(root.join("content/posts/welcome.md")).unwrap();
+    add_posts(&root, 3);
+    let model = root.join("app/models/posts.toml");
+    fs::write(&model, format!("{}per_page = 2\n", read(&model))).unwrap();
+    fs::write(
+        root.join("app/views/pages/posts.html"),
+        "<html><body>page {{ pagination.page }}/{{ pagination.count }} \
+         {% for post in items %}{{ post.title }} {% endfor %}\
+         {% if pagination.next %}<a href=\"{{ url(pagination.next) }}\">next</a>{% endif %}</body></html>",
+    )
+    .unwrap();
+
+    let report = Site::load(&root).unwrap().build(None).unwrap();
+    assert!(report
+        .files
+        .contains(&"posts/page/2/index.html".to_string()));
+    let first = read(&root.join("dist/posts/index.html"));
+    let second = read(&root.join("dist/posts/page/2/index.html"));
+    assert!(first.contains("page 1/2"), "{first}");
+    assert!(second.contains("page 2/2"), "{second}");
+    assert!(!first.contains("Post 0"), "{first}");
+    assert!(second.contains("Post 0"), "{second}");
+    assert!(first.contains("/posts/page/2"), "{first}");
+}
+
+#[test]
+fn tag_index_and_tag_pages_are_generated() {
+    let (_dir, root) = new_site("tags");
+    add_posts(&root, 1);
+    let model = root.join("app/models/posts.toml");
+    fs::write(&model, format!("{}tags = \"/tags\"\n", read(&model))).unwrap();
+    fs::write(
+        root.join("app/views/pages/tags.html"),
+        "<html><body>{% for tag in tags %}{{ tag.name }}:{{ tag.count }}{% endfor %}</body></html>",
+    )
+    .unwrap();
+    fs::write(
+        root.join("app/views/pages/tag.html"),
+        "<html><body>{{ tag }}{% for post in items %}{{ post.title }}{% endfor %}</body></html>",
+    )
+    .unwrap();
+
+    let report = Site::load(&root).unwrap().build(None).unwrap();
+    assert!(report.files.contains(&"tags/index.html".to_string()));
+    assert!(report.files.contains(&"tags/rust/index.html".to_string()));
+    let index = read(&root.join("dist/tags/index.html"));
+    assert!(index.contains("rust:1"), "{index}");
+    let page = read(&root.join("dist/tags/rust/index.html"));
+    assert!(page.contains("rust") && page.contains("Post 0"), "{page}");
+}
+
+#[test]
+fn slugs_follow_folders_and_front_matter() {
+    let (_dir, root) = new_site("slugs");
+    fs::create_dir_all(root.join("content/posts/notes")).unwrap();
+    fs::write(
+        root.join("content/posts/notes/hello.md"),
+        "---\ntitle: \"Hello\"\ndate: \"2026-04-01\"\n---\n\nHi.\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("content/posts/renamed.md"),
+        "---\ntitle: \"Renamed\"\nslug: \"custom\"\ndate: \"2026-04-02\"\n---\n\nHi.\n",
+    )
+    .unwrap();
+
+    Site::load(&root).unwrap().build(None).unwrap();
+    assert!(root.join("dist/posts/notes/hello/index.html").is_file());
+    assert!(root.join("dist/posts/custom/index.html").is_file());
+    assert!(!root.join("dist/posts/renamed").exists());
+}
+
+#[test]
+fn feed_uses_absolute_links() {
+    let (_dir, root) = new_site("feed");
+    add_posts(&root, 1);
+    let model = root.join("app/models/posts.toml");
+    fs::write(&model, format!("{}feed = true\n", read(&model))).unwrap();
+    let routes = root.join("config/routes.toml");
+    fs::write(
+        &routes,
+        format!("url = \"https://example.com/site\"\n{}", read(&routes)),
+    )
+    .unwrap();
+
+    let report = Site::load(&root).unwrap().build(None).unwrap();
+    assert!(report.files.contains(&"feed.xml".to_string()));
+    let feed = read(&root.join("dist/feed.xml"));
+    assert!(feed.contains("<feed"), "{feed}");
+    assert!(
+        feed.contains("https://example.com/site/posts/post-0"),
+        "{feed}"
+    );
+}
+
+#[test]
+fn build_reuses_unchanged_files_and_drops_stale_ones() {
+    let (_dir, root) = new_site("incremental");
+    Site::load(&root).unwrap().build(None).unwrap();
+    let stale = root.join("dist/old-page/index.html");
+    fs::create_dir_all(stale.parent().unwrap()).unwrap();
+    fs::write(&stale, "old").unwrap();
+    let keep = root.join("dist/about/index.html");
+    let before = fs::metadata(&keep).unwrap().modified().unwrap();
+
+    let report = Site::load(&root).unwrap().build(None).unwrap();
+    assert!(!stale.exists(), "a stale file survived the build");
+    assert_eq!(
+        fs::metadata(&keep).unwrap().modified().unwrap(),
+        before,
+        "an unchanged page was rewritten"
+    );
+    assert!(report.files.contains(&"about/index.html".to_string()));
+}
