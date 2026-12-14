@@ -31,8 +31,9 @@ write anyway.
 trails serve
 ```
 
-Open `http://127.0.0.1:4000`. The server renders on every request: edit a file,
-reload the page, see the change. There is no live reload in the browser.
+Open `http://127.0.0.1:4000`. The server renders on every request: edit a file
+and the tab reloads itself. The reload script exists only in `serve`; `build`
+never writes it to `dist/`.
 
 To simulate a project page under a subpath:
 

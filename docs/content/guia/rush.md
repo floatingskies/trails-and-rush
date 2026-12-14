@@ -58,7 +58,7 @@ cargo run --manifest-path rust-on-rush/Cargo.toml -- build
 - Front matter must be a YAML mapping between `---` lines.
 - Entries with `draft: true` are skipped by `build` and shown by `serve`.
 - `url` in the config writes `sitemap.xml` and `robots.txt`.
-- `build` removes `dist/` before writing.
+- `build` writes only changed files and removes what it no longer produces.
 - Warnings go to standard error; the exit code stays `0`.
 
 ## Tests
