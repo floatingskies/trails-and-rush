@@ -434,3 +434,52 @@ fn build_reuses_unchanged_files_and_drops_stale_ones() {
     );
     assert!(report.files.contains(&"about/index.html".to_string()));
 }
+
+#[test]
+fn entries_render_in_their_own_language() {
+    let (_dir, root) = new_site("i18n");
+    let routes = root.join("config/routes.toml");
+    fs::write(
+        &routes,
+        format!(
+            "languages = [\"en\", \"pt\"]\ndefault_language = \"en\"\ncontent_language = \"en\"\n{}",
+            read(&routes)
+        ),
+    )
+    .unwrap();
+    fs::write(
+        root.join("content/posts/hello.md"),
+        "---\ntitle: \"Hello\"\ndate: \"2026-05-01\"\n---\n\nEnglish body.\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("content/posts/hello.pt.md"),
+        "---\ntitle: \"Olá\"\ndate: \"2026-05-01\"\n---\n\nCorpo em português.\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("content/posts/plain.md"),
+        "---\ntitle: \"Plain\"\ndate: \"2026-05-02\"\n---\n\nBase body.\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("content/posts/plain.de.md"),
+        "---\ntitle: \"Schlicht\"\ndate: \"2026-05-02\"\n---\n\nDeutscher Text.\n",
+    )
+    .unwrap();
+
+    let report = Site::load(&root).unwrap().build(None).unwrap();
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    let en = read(&root.join("dist/posts/hello/index.html"));
+    let pt = read(&root.join("dist/pt/posts/hello/index.html"));
+    assert!(en.contains("English body.") && !en.contains("Olá"), "{en}");
+    assert!(
+        pt.contains("Corpo em português.") && !pt.contains("Hello"),
+        "{pt}"
+    );
+    let fallback = read(&root.join("dist/pt/posts/plain/index.html"));
+    assert!(
+        fallback.contains("Base body.") && !fallback.contains("Deutscher Text."),
+        "{fallback}"
+    );
+}

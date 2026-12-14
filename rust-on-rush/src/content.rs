@@ -10,6 +10,8 @@ pub struct Item {
     pub slug: String,
     pub data: Map<String, Value>,
     pub html: String,
+    /// Languages that have their own file for this entry.
+    pub languages: std::collections::BTreeSet<String>,
 }
 
 impl Item {

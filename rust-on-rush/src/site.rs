@@ -111,13 +111,16 @@ impl Site {
     pub fn collections(
         &self,
         include_drafts: bool,
+        lang: &str,
     ) -> Result<(BTreeMap<String, Collection>, Vec<String>)> {
+        let language = lang;
         let mut out = BTreeMap::new();
         let mut warnings = Vec::new();
         for (name, model) in &self.models {
             let dir = self.root.join(model.source(name));
             let mut items = Vec::new();
             let mut drafts = 0usize;
+            let mut variants: BTreeMap<String, BTreeMap<String, Item>> = BTreeMap::new();
             if dir.is_dir() {
                 let mut files: Vec<PathBuf> = WalkDir::new(&dir)
                     .into_iter()
@@ -138,21 +141,51 @@ impl Site {
                     let raw = std::fs::read_to_string(&file)?;
                     let (data, body) = split_front_matter(&raw)
                         .map_err(|e| Error::msg(format!("{}: {e}", file.display())))?;
-                    let slug = data
+                    let declared = data
                         .get("slug")
                         .and_then(|value| value.as_str())
                         .map(|value| value.trim().to_string())
-                        .filter(|value| !value.is_empty())
-                        .unwrap_or_else(|| entry_slug(&file, &dir));
-                    let item = Item {
-                        slug,
-                        data,
-                        html: markdown_to_html(&body),
+                        .filter(|value| !value.is_empty());
+                    let (slug, file_lang) = match declared {
+                        Some(slug) => (slug, self.config.content_language.clone()),
+                        None => {
+                            let (slug, file_lang) = split_entry_language(
+                                &entry_slug(&file, &dir),
+                                &self.config.language_list(),
+                            );
+                            let file_lang = if file_lang.is_empty() {
+                                self.config.content_language.clone()
+                            } else {
+                                file_lang
+                            };
+                            (slug, file_lang)
+                        }
+                    };
+                    variants.entry(slug.clone()).or_default().insert(
+                        file_lang,
+                        Item {
+                            slug,
+                            data,
+                            html: markdown_to_html(&body),
+                            ..Item::default()
+                        },
+                    );
+                }
+
+                for by_lang in variants.into_values() {
+                    let Some(mut item) = by_lang
+                        .get(language)
+                        .or_else(|| by_lang.get(&self.config.content_language))
+                        .or_else(|| by_lang.values().next())
+                        .cloned()
+                    else {
+                        continue;
                     };
                     if item.is_draft() && !include_drafts {
                         drafts += 1;
                         continue;
                     }
+                    item.languages = by_lang.keys().cloned().collect();
                     items.push(item);
                 }
             } else {
@@ -193,11 +226,12 @@ impl Site {
     /// keeps the plain paths; the others live under `/<lang>`.
     pub fn render_all(&self, base_url: &str) -> Result<(Vec<Rendered>, Vec<String>)> {
         let base = normalize_base(base_url);
-        let (collections, mut warnings) = self.collections(false)?;
+        let (_, mut warnings) = self.collections(false, &self.config.default_language)?;
         let mut pages: Vec<Rendered> = Vec::new();
         let mut seen: HashSet<String> = HashSet::new();
 
         for lang in self.config.language_list() {
+            let (collections, _) = self.collections(false, &lang)?;
             let strings = self.strings_for(&lang);
             let renderer = Renderer::new(&self.root.join("app/views"), &base, &strings)?;
             let prefix = self.config.prefix(&lang);
@@ -487,7 +521,7 @@ impl Site {
 
     /// First collection marked `feed = true`, if any.
     fn feed_collection(&self) -> Result<Option<Collection>> {
-        let (collections, _) = self.collections(false)?;
+        let (collections, _) = self.collections(false, &self.config.default_language)?;
         Ok(collections
             .into_values()
             .find(|collection| collection.model.feed && !collection.items.is_empty()))
@@ -595,7 +629,7 @@ impl Site {
             &base,
             &self.strings_for(&lang),
         )?;
-        let (collections, _) = self.collections(true)?;
+        let (collections, _) = self.collections(true, &lang)?;
         let path = normalize_request(&path);
 
         for route in &self.config.routes {
@@ -845,7 +879,7 @@ impl Site {
             .collect()
     }
 
-    fn item_json(&self, item: &Item, path: &str) -> Value {
+    fn item_json(&self, item: &Item, path: &str, lang: &str) -> Value {
         let mut data = item.data.clone();
         data.insert("slug".into(), json!(item.slug));
         // Site-relative url: templates pass it through `url()`.
@@ -853,6 +887,7 @@ impl Site {
         data.entry("title")
             .or_insert_with(|| json!(titleize(&item.slug)));
         data.insert("summary".into(), json!(item.summary()));
+        data.insert("translated".into(), json!(item.languages.contains(lang)));
         Value::Object(data)
     }
 
@@ -891,7 +926,7 @@ impl Site {
                 .iter()
                 .map(|item| {
                     let path = collection.item_path(item);
-                    self.item_json(item, &path)
+                    self.item_json(item, &path, lang)
                 })
                 .collect(),
             None => Vec::new(),
@@ -957,7 +992,8 @@ impl Site {
         Ok(json!({
             "lang": lang,
             "content_lang": self.config.content_language,
-            "translated": lang == self.config.content_language,
+            "translated": lang == self.config.content_language
+                || item.is_some_and(|item| item.languages.contains(lang)),
             "languages": self.languages_json(logical_path, lang),
             "site": self.site_json(base, lang),
             "page": {
@@ -969,7 +1005,7 @@ impl Site {
             },
             "nav": self.nav_for(base, Some(route.path.as_str()), &self.config.prefix(lang)),
             "items": items,
-            "item": item.map(|item| self.item_json(item, rendered_path)).unwrap_or(Value::Null),
+            "item": item.map(|item| self.item_json(item, rendered_path, lang)).unwrap_or(Value::Null),
             "collection": collection_json.unwrap_or(Value::Null),
             "content_html": content_html,
             "pagination": pagination,
@@ -1095,6 +1131,17 @@ fn write_if_changed(target: &Path, data: &[u8]) -> Result<bool> {
     }
     std::fs::write(target, data)?;
     Ok(true)
+}
+
+/// Split `hello.en` into `("hello", "en")`. Only a known language code at the
+/// end of the slug counts, so `release-1.2` keeps its dot.
+fn split_entry_language(slug: &str, languages: &[String]) -> (String, String) {
+    match slug.rsplit_once('.') {
+        Some((head, tail)) if !head.is_empty() && languages.iter().any(|code| code == tail) => {
+            (head.to_string(), tail.to_string())
+        }
+        _ => (slug.to_string(), String::new()),
+    }
 }
 
 /// Slug of an entry: its path inside the content folder, without `.md`.

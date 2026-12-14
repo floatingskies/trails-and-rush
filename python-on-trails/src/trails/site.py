@@ -99,14 +99,18 @@ class Site:
     # -- data -----------------------------------------------------------
 
     def collections(
-        self, include_drafts: bool = False
+        self, include_drafts: bool = False, lang: str | None = None
     ) -> tuple[dict[str, Collection], list[str]]:
-        """Load every model and its entries. Missing directories produce warnings.
+        """Load every model and its entries, in one language.
 
-        Entries with ``draft: true`` are skipped unless ``include_drafts`` is set,
-        which the development server does so previews show work in progress.
+        An entry may have translated files next to it:
+        ``content/posts/hello.md`` and ``content/posts/hello.en.md``. The second
+        one is used when the site renders English, and the base file is the
+        fallback. Entries with ``draft: true`` are skipped unless
+        ``include_drafts`` is set, which the development server does.
         """
-        key = self._collections_key(include_drafts)
+        language = lang or self.config.content_language
+        key = self._collections_key(include_drafts, language)
         with _COLLECTION_CACHE_LOCK:
             cached = _COLLECTION_CACHE.get(key)
         if cached is not None:
@@ -118,6 +122,7 @@ class Site:
             directory = self.root / model.source_dir(name)
             items: list[Item] = []
             drafts = 0
+            variants: dict[str, dict[str, Item]] = {}
             if directory.is_dir():
                 for path in sorted(directory.rglob("*.md")):
                     raw = path.read_text(encoding="utf-8")
@@ -127,11 +132,26 @@ class Site:
                         raise TrailsError(f"{path}: {error}") from error
                     slug = data.get("slug")
                     if not isinstance(slug, str) or not slug.strip():
-                        slug = entry_slug(path, directory)
-                    item = Item(slug=slug, data=data, html=markdown_to_html(body))
+                        slug, file_lang = split_entry_language(
+                            entry_slug(path, directory), self.config.language_list()
+                        )
+                        file_lang = file_lang or self.config.content_language
+                    else:
+                        file_lang = self.config.content_language
+                    variants.setdefault(slug, {})[file_lang] = Item(
+                        slug=slug, data=data, html=markdown_to_html(body)
+                    )
+
+                for slug, by_lang in variants.items():
+                    item = (
+                        by_lang.get(language)
+                        or by_lang.get(self.config.content_language)
+                        or next(iter(by_lang.values()))
+                    )
                     if item.is_draft and not include_drafts:
                         drafts += 1
                         continue
+                    item.languages = set(by_lang)
                     items.append(item)
             else:
                 warnings.append(
@@ -156,7 +176,7 @@ class Site:
             _COLLECTION_CACHE[key] = result
         return result
 
-    def _collections_key(self, include_drafts: bool) -> tuple:
+    def _collections_key(self, include_drafts: bool, lang: str) -> tuple:
         """Cache key: the model settings plus the name, mtime and size of files."""
         models = []
         for name, model in sorted(self.models.items()):
@@ -173,7 +193,7 @@ class Site:
                         (path.relative_to(self.root).as_posix(), stat.st_mtime_ns, stat.st_size)
                     )
             models.append((name, source, model.sort_by, model.order, tuple(files)))
-        return (str(self.root), include_drafts, tuple(models))
+        return (str(self.root), include_drafts, lang, tuple(models))
 
     # -- rendering ------------------------------------------------------
 
@@ -184,13 +204,14 @@ class Site:
         ``/<lang>``.
         """
         base = normalize_base(base_url)
-        collections, cached_warnings = self.collections()
+        _, cached_warnings = self.collections()
         # Copy: this function appends its own warnings and must not edit the cache.
         warnings: list[str] = list(cached_warnings)
         pages: list[Rendered] = []
         seen: set[str] = set()
 
         for lang in self.config.language_list():
+            collections, _ = self.collections(lang=lang)
             renderer = Renderer(self.root / "app" / "views", base, self.strings_for(lang))
             prefix = self.config.prefix(lang)
             lang_warnings: list[str] = []
@@ -483,7 +504,7 @@ class Site:
         base = normalize_base(base_url)
         lang, requested = self.split_language(request_path)
         renderer = Renderer(self.root / "app" / "views", base, self.strings_for(lang))
-        collections, _ = self.collections(include_drafts=True)
+        collections, _ = self.collections(include_drafts=True, lang=lang)
         path = normalize_request(requested)
 
         for route in self.config.routes:
@@ -691,13 +712,14 @@ class Site:
             for route in self.config.nav_routes()
         ]
 
-    def item_json(self, item: Item, path: str) -> dict:
+    def item_json(self, item: Item, path: str, lang: str | None = None) -> dict:
         data = dict(item.data)
         data["slug"] = item.slug
         # Site-relative url: templates pass it through `url()`.
         data["url"] = path
         data.setdefault("title", titleize(item.slug))
         data["summary"] = item.summary()
+        data["translated"] = lang in item.languages if lang else False
         return data
 
     def context(
@@ -730,7 +752,7 @@ class Site:
         items = []
         if collection is not None:
             for entry in selected:
-                items.append(self.item_json(entry, collection.item_path(entry)))
+                items.append(self.item_json(entry, collection.item_path(entry), lang))
 
         prefix = self.config.prefix(lang)
         tags: list[dict] = []
@@ -775,7 +797,8 @@ class Site:
         return {
             "lang": lang,
             "content_lang": self.config.content_language,
-            "translated": lang == self.config.content_language,
+            "translated": lang == self.config.content_language
+            or (item is not None and lang in item.languages),
             "languages": self.languages_json(logical_path, lang),
             "site": self.site_json(base, lang),
             "page": {
@@ -787,7 +810,7 @@ class Site:
             },
             "nav": self.nav_json(base, route.path, self.config.prefix(lang)),
             "items": items,
-            "item": self.item_json(item, rendered_path) if item else None,
+            "item": self.item_json(item, rendered_path, lang) if item else None,
             "collection": collection_json,
             "content_html": content_html,
             "pagination": pagination,
@@ -795,6 +818,18 @@ class Site:
             "tag": page_info.tag if page_info is not None else None,
             "feed_url": feed_url,
         }
+
+
+def split_entry_language(slug: str, languages: list[str]) -> tuple[str, str]:
+    """Split ``hello.en`` into ``("hello", "en")``.
+
+    Only a known language code at the end of the slug counts, so
+    ``release-1.2`` keeps its dot.
+    """
+    head, _, tail = slug.rpartition(".")
+    if head and tail in languages:
+        return head, tail
+    return slug, ""
 
 
 def entry_slug(path: Path, directory: Path) -> str:

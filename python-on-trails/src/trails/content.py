@@ -22,6 +22,8 @@ class Item:
     slug: str
     data: dict = field(default_factory=dict)
     html: str = ""
+    # Languages that have their own file for this entry.
+    languages: set = field(default_factory=set)
 
     @property
     def is_draft(self) -> bool:

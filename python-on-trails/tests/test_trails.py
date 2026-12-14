@@ -372,3 +372,36 @@ def test_build_reuses_unchanged_files_and_drops_stale_ones(tmp_path: Path) -> No
     assert not stale.exists(), "a stale file survived the build"
     assert keep.stat().st_mtime_ns == before, "an unchanged page was rewritten"
     assert "about/index.html" in report.files
+
+
+def test_entries_render_in_their_own_language(tmp_path: Path) -> None:
+    root = new_site(tmp_path, "i18n")
+    routes = root / "config/routes.toml"
+    routes.write_text(
+        'languages = ["en", "pt"]\ndefault_language = "en"\ncontent_language = "en"\n'
+        + routes.read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    (root / "content/posts/hello.md").write_text(
+        '---\ntitle: "Hello"\ndate: "2026-05-01"\n---\n\nEnglish body.\n', encoding="utf-8"
+    )
+    (root / "content/posts/hello.pt.md").write_text(
+        '---\ntitle: "Olá"\ndate: "2026-05-01"\n---\n\nCorpo em português.\n', encoding="utf-8"
+    )
+    # No Portuguese file: the base entry must be the fallback even when the
+    # translation sorts first on disk.
+    (root / "content/posts/plain.md").write_text(
+        '---\ntitle: "Plain"\ndate: "2026-05-02"\n---\n\nBase body.\n', encoding="utf-8"
+    )
+    (root / "content/posts/plain.de.md").write_text(
+        '---\ntitle: "Schlicht"\ndate: "2026-05-02"\n---\n\nDeutscher Text.\n', encoding="utf-8"
+    )
+
+    report = Site.load(root).build()
+    assert report.warnings == []
+    en = (root / "dist/posts/hello/index.html").read_text(encoding="utf-8")
+    pt = (root / "dist/pt/posts/hello/index.html").read_text(encoding="utf-8")
+    assert "English body." in en and "Olá" not in en
+    assert "Corpo em português." in pt and "Hello" not in pt
+    fallback = (root / "dist/pt/posts/plain/index.html").read_text(encoding="utf-8")
+    assert "Base body." in fallback and "Deutscher Text." not in fallback

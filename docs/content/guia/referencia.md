@@ -102,6 +102,23 @@ summary: "Optional. Defaults to the first 160 characters."
 | `tag` | Name of the tag on a tag page. `null` elsewhere. |
 | `feed_url` | Path of `/feed.xml` when a model has `feed = true`. |
 
+## Conteúdo traduzido
+
+Um entry pode ter um arquivo por idioma, ao lado do original:
+
+```text
+content/posts/hello.md       # idioma de conteúdo
+content/posts/hello.en.md    # inglês
+content/posts/hello.ja.md    # japonês
+```
+
+O sufixo precisa ser um código de `languages`. O build de cada idioma usa o
+arquivo desse idioma. Sem arquivo, usa o original e a página sai com
+`translated: false`. O mesmo vale para qualquer coleção, inclusive projetos.
+
+Os arquivos do mesmo entry ficam agrupados pelo slug. Se você declara `slug:` no
+front matter, o arquivo conta como o idioma de conteúdo.
+
 ## Slug das tags
 
 O endereço de uma tag segue uma regra única nos dois ports:
